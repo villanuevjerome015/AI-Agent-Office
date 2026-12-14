@@ -941,7 +941,8 @@ function panelHtml() {
   const by = (filter) => jobs.filter(filter).sort((x, y) => y.updated - x.updated);
   if (k === 'scout') {
     const list = by(j => j.kind === 'scout');
-    return [head, `<div class="hint">Give me a <b>@youtuber</b>, a channel or video link, or search words. For channels I pick the uploads getting more views than usual and skip videos this office already used.</div>
+    return [head, `<div class="hint">Give me a <b>@youtuber</b>, a channel or video link, or search words. For channels I pick the newest uploads (or the ones beating their usual views, if you choose that in Settings) and skip videos this office already used.</div>
+      <div class="hint">Picking: <b>${o.settings.scout_pick === 'top' ? 'uploads beating the usual views' : 'latest uploads first'}</b> (change in Settings).</div>
       <div class="section">Requests</div>${list.map(j => jobCard(j)).join('') || '<div class="empty">No requests yet.</div>'}`];
   }
   if (k === 'highlighter') {
@@ -1053,7 +1054,7 @@ function openForm(o) {
   editing = o;
   $('#formTitle').textContent = o ? `${o.name} settings` : 'New office';
   $('#deleteOffice').hidden = !o;
-  const s = o?.settings || { videos_per_scout: 2, clips_per_video: 3, min_len: 30, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
+  const s = o?.settings || { scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 30, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
   form.framing.innerHTML = (S?.framings || ['Blurred background']).map(f => `<option>${esc(f)}</option>`).join('');
   form.name.value = o?.name || ''; form.color.value = o?.color || '#ff6b4a';
   form.tiktok.value = o?.tiktok || ''; form.youtube.value = o?.youtube || '';
@@ -1061,6 +1062,7 @@ function openForm(o) {
   form.sources.value = (o?.sources || []).join('\n'); form.notes.value = o?.notes || '';
   for (const k of ['videos_per_scout', 'clips_per_video', 'min_len', 'max_len', 'auto_scout_hours']) form[k].value = s[k];
   form.framing.value = s.framing;
+  form.scout_pick.value = s.scout_pick || 'latest';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
   $('#modal').hidden = false; form.name.focus();
 }
@@ -1077,6 +1079,7 @@ form.addEventListener('submit', e => {
   const settings = {};
   for (const k of ['videos_per_scout', 'clips_per_video', 'min_len', 'max_len', 'auto_scout_hours']) settings[k] = Number(form[k].value);
   settings.framing = form.framing.value;
+  settings.scout_pick = form.scout_pick.value;
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
   act(async () => {
     const r = await api('/api/office/save', {

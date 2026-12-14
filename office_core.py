@@ -54,6 +54,7 @@ DEFAULT_SETTINGS = {
     "headline": True,           # big title above the video
     "watermark": True,          # @handle under the captions
     "auto_scout_hours": 0,      # 0 = off; otherwise scout every saved source this often
+    "scout_pick": "latest",     # "latest": newest uploads first; "top": uploads beating the channel's usual views
 }
 
 HEAVY = threading.Semaphore(2)   # at most 2 downloads/renders at once across all offices
@@ -243,7 +244,7 @@ def parse_source(text: str) -> tuple[str, str]:
         return "channel", base + "/videos"
     if s.startswith("http"):
         raise ValueError("Scout only reads YouTube links, @handles, or search words.")
-    return "search", "ytsearch20:" + s
+    return "search", "ytsearchdate20:" + s     # newest matches first
 
 
 # =========================================================================== text rules
@@ -354,11 +355,14 @@ def run_scout(store: Store, office: dict, job: dict):
             raise RuntimeError("No new long-form uploads found there (shorts, live streams and videos "
                                "this office already used are skipped).")
         med = statistics.median([c["views"] for c in cands]) or 1
+        latest = office["settings"].get("scout_pick", "latest") != "top"
         for c in cands:
             ratio = c["views"] / med
             recency = 1 - c["rank"] / max(1, len(cands))
-            c["score"] = ratio + 0.6 * recency
-            c["why"] = (f"{ratio:.1f}x the usual views here" if ratio >= 1.2 else "recent upload") + \
+            # YouTube lists a channel's uploads (and date-sorted search) newest first, so rank 0 is the latest
+            c["score"] = -c["rank"] if latest else ratio + 0.6 * recency
+            c["why"] = ("latest upload" if c["rank"] == 0 else "newest not yet clipped" if latest
+                        else f"{ratio:.1f}x the usual views here" if ratio >= 1.2 else "recent upload") + \
                        f" · {c['views']:,} views"
         cands.sort(key=lambda c: c["score"], reverse=True)
         picks = cands[: int(office["settings"]["videos_per_scout"])]
