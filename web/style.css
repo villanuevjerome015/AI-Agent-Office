@@ -253,3 +253,36 @@ body.bossmode #command { display: none; }
 #chatForm { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 #chatForm input { flex: 1; }
 #encoderInfo { opacity: .7; font-size: .9em; margin-left: auto; }
+
+/* ---- office type: clip vs research */
+#officeForm[data-kind="research"] .clip-only { display: none; }
+#officeForm:not([data-kind="research"]) .res-only { display: none; }
+#kindRow[hidden] { display: none; }
+
+/* ---- Research office panel */
+.idea { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.idea .ihead { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.idea .why { margin: 6px 0 4px; line-height: 1.4; }
+.idea .acts { margin-top: 8px; }
+.score { display: inline-block; min-width: 30px; text-align: center; font-weight: 800; font-size: 12px; padding: 2px 6px; border-radius: 8px; background: #3a3748; color: #fff; }
+.score.top { background: #f2c14e; color: #23212c; }
+.hint.warn { color: #f0a36b; }
+.summary { line-height: 1.45; margin: 4px 0 6px; }
+details.topic { border-bottom: 1px solid rgba(255,255,255,.07); padding: 6px 0; }
+details.topic summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; }
+details.topic summary::-webkit-details-marker { display: none; }
+details.topic summary small { flex-basis: 100%; opacity: .7; padding-left: 38px; }
+.delta { font-size: 11px; font-weight: 700; }
+.delta.up { color: #7ef0b2; } .delta.down { color: #f0a36b; }
+a.short { display: flex; gap: 8px; align-items: center; padding: 5px 0; color: inherit; text-decoration: none; }
+a.short:hover b { text-decoration: underline; }
+a.short .thumb { flex: 0 0 64px; height: 36px; border-radius: 6px; background-size: cover; background-position: center; background-color: #333; }
+a.short .st { min-width: 0; display: flex; flex-direction: column; }
+a.short b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.short small { opacity: .65; font-size: 11px; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.tag { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: rgba(22,184,190,.16); color: #9be7ea; }
+.tag.new { background: rgba(242,193,78,.2); color: #f2c14e; }
+.tag i { font-style: normal; font-size: 10px; opacity: .85; }
+.srcrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; }
+.srcrow small { opacity: .65; }

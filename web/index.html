@@ -44,17 +44,31 @@
 <div id="modal" hidden>
   <form id="officeForm" class="card" autocomplete="off">
     <h2 id="formTitle">Office settings</h2>
+    <label id="kindRow">Office type<select name="kind">
+      <option value="clip">Clip office: makes and posts videos for one account</option>
+      <option value="research">Research office: finds trends and ideas for new offices</option></select></label>
     <div class="grid2">
       <label>Office name<input name="name" maxlength="40" required></label>
       <label>Color<input name="color" type="color"></label>
-      <label>TikTok @handle<input name="tiktok" placeholder="@yourtiktok"></label>
-      <label>YouTube Shorts @handle<input name="youtube" placeholder="@yourchannel (optional)"></label>
-      <label>Niche<input name="niche" placeholder="e.g. Rob Run gameplay"></label>
-      <label>Core hashtags<input name="hashtags" placeholder="#robrun #tfue"></label>
+      <label class="clip-only">TikTok @handle<input name="tiktok" placeholder="@yourtiktok"></label>
+      <label class="clip-only">YouTube Shorts @handle<input name="youtube" placeholder="@yourchannel (optional)"></label>
+      <label class="clip-only">Niche<input name="niche" placeholder="e.g. Rob Run gameplay"></label>
+      <label class="clip-only">Core hashtags<input name="hashtags" placeholder="#robrun #tfue"></label>
     </div>
-    <label>Saved YouTube sources <small>(one per line: @handles or links)</small>
+    <label class="clip-only">Saved YouTube sources <small>(one per line: @handles or links)</small>
       <textarea name="sources" rows="3"></textarea></label>
-    <fieldset>
+    <fieldset class="res-only">
+      <legend>Research settings</legend>
+      <div class="grid3">
+        <label>TikTok trends for<select name="country"></select></label>
+        <label>Run every day at<select name="run_hour"></select></label>
+        <label>Shorts checked per topic<input name="per_topic" type="number" min="5" max="40"></label>
+      </div>
+      <label>Topics to watch <small>(one per line; your clip offices' niches are always checked too)</small>
+        <textarea name="topics" rows="5"></textarea></label>
+      <div class="checks"><label><input type="checkbox" name="auto"> Run by itself every day</label></div>
+    </fieldset>
+    <fieldset class="clip-only">
       <legend>Team settings</legend>
       <div class="grid3">
         <label>Mode<select name="mode"><option value="highlights">Highlights (best moments)</option><option value="parts">Full episodes in parts</option></select></label>

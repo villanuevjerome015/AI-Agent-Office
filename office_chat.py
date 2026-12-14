@@ -151,7 +151,14 @@ def office_snapshot(store: core.Store, office: dict) -> dict:
         "boss": {"stats": b.get("stats"), "coaching_notes": [i.get("text") for i in b.get("insights") or []][:8],
                  "top_tags": b.get("top_tags"), "best_hook_styles": b.get("hook_rank"), "errors": b.get("errors")},
         "jobs_oldest_first": out_jobs,
+        "research_tips": _research_tips(store, office),
     }
+
+
+def _research_tips(store: core.Store, office: dict):
+    import office_research as research
+    t = research.tips_for_all(store).get(office["id"])
+    return {"from": t["from"], "tips": t["tips"], "suggested_sources": [c["name"] + " " + c["ref"] for c in t["sources"]]} if t else None
 
 
 def _mentions_text(src: dict, limit: int = 80) -> str:
@@ -207,15 +214,20 @@ class ClaudeCodeError(RuntimeError):
 
 
 def ask_claude_code(question: str, history: list, snap: dict) -> str:
-    exe = claude_code_exe()
-    if not exe:
-        raise ClaudeCodeError("Claude Code isn't installed")
-    CC_DIR.mkdir(parents=True, exist_ok=True)
     prior = _history_text(history)
     data = ("OFFICE DATA (JSON):\n" + json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
             + (f"\n\nEARLIER IN THIS CHAT:\n{prior}" if prior else ""))
     prompt = ("Answer the Boss's question below using only the office data given on stdin. "
               "Reply in plain text, no markdown headings.\n\nQUESTION FROM THE BOSS:\n" + question)
+    return run_claude_code(prompt, data, SYSTEM)
+
+
+def run_claude_code(prompt: str, data: str, system: str, timeout: int = 240) -> str:
+    """One `claude -p` call on the owner's Claude plan, every tool off. `data` goes in on stdin."""
+    exe = claude_code_exe()
+    if not exe:
+        raise ClaudeCodeError("Claude Code isn't installed")
+    CC_DIR.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     # an API key in the environment would bill the API instead of the Pro/Max subscription
     env.pop("ANTHROPIC_API_KEY", None)
@@ -225,13 +237,13 @@ def ask_claude_code(question: str, history: list, snap: dict) -> str:
             "--disallowedTools", "mcp__*",
             "--strict-mcp-config", "--setting-sources", "user",
             "--permission-prompts", "none", "--no-session-persistence",
-            "--append-system-prompt", SYSTEM]
-    basic = [exe, "-p", prompt, "--output-format", "json", "--tools", "", "--append-system-prompt", SYSTEM]
+            "--append-system-prompt", system]
+    basic = [exe, "-p", prompt, "--output-format", "json", "--tools", "", "--append-system-prompt", system]
     flags = 0x08000000 if os.name == "nt" else 0   # no console window flashing up
     for args in (full, basic):                     # older Claude Code versions lack some flags
         try:
             r = subprocess.run(args, input=data, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", cwd=str(CC_DIR), env=env, timeout=240, creationflags=flags)
+                               errors="replace", cwd=str(CC_DIR), env=env, timeout=timeout, creationflags=flags)
         except subprocess.TimeoutExpired:
             raise ClaudeCodeError("Claude Code took too long")
         out = (r.stdout or "").strip()
@@ -251,6 +263,37 @@ def ask_claude_code(question: str, history: list, snap: dict) -> str:
             raise ClaudeCodeError("your Claude usage limit is reached for now")
         raise ClaudeCodeError("Claude Code: " + err[:160])
     raise ClaudeCodeError("Claude Code didn't answer")
+
+
+def claude_text(prompt: str, data: str, system: str, effort: str = "medium") -> tuple[str, str]:
+    """Ask Claude: Claude Code (Pro plan) first, then the API if a key is saved.
+    Returns (text, "claude-code" | "claude"); raises ClaudeCodeError with the reason if neither works."""
+    why = "Claude Code isn't installed on this PC"
+    if claude_code_exe():
+        try:
+            return run_claude_code(prompt, data, system, timeout=420), "claude-code"
+        except ClaudeCodeError as err:
+            why = str(err)
+    if sdk_installed() and saved_key():
+        import anthropic
+        try:
+            client = anthropic.Anthropic(api_key=saved_key())
+            with client.beta.messages.stream(
+                model=MODEL, max_tokens=32000,
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                output_config={"effort": effort},
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+                messages=[{"role": "user", "content": data + "\n\n" + prompt}],
+            ) as stream:
+                resp = stream.get_final_message()
+            if resp.stop_reason != "refusal":
+                text = "".join(b.text for b in resp.content if b.type == "text").strip()
+                if text:
+                    return text, "claude"
+            why = "Claude declined"
+        except Exception as err:   # noqa: BLE001 - caller falls back to built-in rules
+            why = f"Claude API failed ({err.__class__.__name__})"
+    raise ClaudeCodeError(why)
 
 
 # --------------------------------------------------------------------------- built-in brain
@@ -274,6 +317,11 @@ def rule_answer(question: str, store: core.Store, office: dict) -> str:
     clips = [j for j in jobs if j.get("kind") == "clip"]
     has = lambda *ws: any(w in q for w in ws)
 
+    if has("research", "trend", "tips", "idea"):
+        rt = _research_tips(store, office)
+        if rt:
+            return (f"From {rt['from']}:\n" + "\n".join("• " + t for t in rt["tips"])
+                    + ("\nSuggested sources: " + ", ".join(rt["suggested_sources"]) if rt["suggested_sources"] else ""))
     if has("error", "fail", "wrong", "broke", "problem", "stuck"):
         bad = [j for j in jobs if j.get("status") == "error"]
         if not bad:
@@ -345,11 +393,45 @@ def rule_answer(question: str, store: core.Store, office: dict) -> str:
             "Install Claude Code and log in with your Claude plan, and I can answer anything about the office.")
 
 
+# --------------------------------------------------------------------------- Research office
+RESEARCH_SYSTEM = """You are the front desk of the Research office in Clip Office, a local app where \
+teams of agents turn YouTube videos into TikTok and Shorts uploads (one office per account). The Research \
+team studies what is trending on YouTube Shorts and TikTok and suggests new offices and tips for existing \
+ones. Answer the owner's questions from the RESEARCH DATA given: the latest report and the team's log. \
+vpd = views per day; eng = (likes+comments)/views; breakouts = channels under 100k subscribers with 300k+ \
+views; clip_share = share of top Shorts from clip/highlight channels. Be concrete and use the numbers. Say \
+so when the data doesn't cover something. Plain text, short paragraphs or simple lists, no headings."""
+
+
+def research_answer(office: dict, question: str, history: list) -> dict:
+    import office_research as research
+    snap = research.snapshot_for_chat(office)
+    prior = _history_text(history)
+    data = ("RESEARCH DATA (JSON):\n" + json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
+            + (f"\n\nEARLIER IN THIS CHAT:\n{prior}" if prior else ""))
+    try:
+        text, by = claude_text("Answer this question from the owner:\n" + question, data, RESEARCH_SYSTEM, effort="low")
+        return {"answer": text, "by": by}
+    except ClaudeCodeError as err:
+        why = str(err)
+    if not snap.get("ideas"):
+        a = "No report yet. Press “Run research now” and ask me again when it's done."
+    else:
+        a = (snap.get("summary") or "") + "\n\nTop ideas:\n" + "\n".join(
+            f"• {i['name']} ({i['score']}): {i['why']}" for i in snap["ideas"][:5])
+        hot = [t for t in snap.get("topics", [])[:5]]
+        if hot:
+            a += "\n\nHottest topics: " + ", ".join(f"{t['name']} {t['score']}" for t in hot) + "."
+    return {"answer": a, "by": "builtin", "why": why}
+
+
 # --------------------------------------------------------------------------- entry point
 def answer(store: core.Store, office: dict, question: str, history: list) -> dict:
     question = question.strip()[:2000]
     if not question:
         raise ValueError("Type a question first.")
+    if office.get("kind") == "research":
+        return research_answer(office, question, history)
     cc_why = None
     if claude_code_exe():
         try:
