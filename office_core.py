@@ -203,6 +203,7 @@ class Store:
 
 
 def fill_office_defaults(o: dict):
+    o.setdefault("kind", "clip")          # "clip": the video team; "research": the trend research team
     o.setdefault("color", COLORS[0])
     o.setdefault("tiktok", "")
     o.setdefault("youtube", "")
@@ -1007,6 +1008,8 @@ class Office:
             with self.store.lock:
                 offices = list(self.store.data["offices"])
             for o in offices:
+                if o.get("kind") == "research":    # its own team runs in office_research
+                    continue
                 for stage in RUNNERS:
                     for i in range(self._workers(stage)):
                         key = (o["id"], stage, i)

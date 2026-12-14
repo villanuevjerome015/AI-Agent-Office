@@ -23,6 +23,22 @@ const STAGE_AGENT = { scout: 'scout', highlights: 'highlighter', split: 'splitte
 const AGENT_STAGE = Object.fromEntries(Object.entries(STAGE_AGENT).map(([s, a]) => [a, s]));
 const IDLE_YAW = -2.356;   // faces the camera when not working
 
+// ---- the Research office: same building and desks, a different team with a different job
+const RTEAM = {
+  scout:       { id: 'yt',         name: 'Shorts Scout',     role: 'Scans YouTube Shorts for what is blowing up this week',  color: '#e5483b' },
+  highlighter: { id: 'tt',         name: 'TikTok Watcher',   role: "Reads TikTok's public trend charts (no login needed)",    color: '#16b8be' },
+  splitter:    { id: 'digger',     name: 'Source Digger',    role: 'Finds long YouTube videos a new office could clip',        color: '#8a63d2' },
+  editor:      { id: 'analyst',    name: 'Analyst',          role: 'Scores topics: views per day, engagement, small channels breaking out', color: '#5b7fe0' },
+  captioner:   { id: 'strategist', name: 'Strategist',       role: 'Turns the trends into office ideas (with Claude)',         color: '#d9548c' },
+  boss:        { id: 'lead',       name: 'Head of Research', role: 'Files the report and sends tips to every office',          color: '#3d3a4b' },
+};
+const RBY = Object.fromEntries(Object.entries(RTEAM).map(([k, r]) => [r.id, k]));
+const RROOMS = { scout: 'Shorts Scout', highlighter: 'TikTok · Sources', editor: 'Analyst', captioner: 'Strategist', uploader: 'Archive', meeting: 'Trends', boss: 'Head of Research', lounge: 'Lounge' };
+const isRes = (o = office()) => o?.kind === 'research';
+const A = k => isRes() && RTEAM[k] ? { ...AGENTS[k], ...RTEAM[k] } : AGENTS[k];
+const whoName = id => isRes() ? (RTEAM[RBY[id]]?.name || id) : (AGENTS[id]?.name || id);
+const whoColor = id => isRes() ? (RTEAM[RBY[id]]?.color || '#aaa') : (AGENTS[id]?.color || '#aaa');
+
 // ------------------------------------------------------------------ api + state
 async function api(path, body = {}) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Office-Token': TOKEN }, body: JSON.stringify(body) });
@@ -177,11 +193,16 @@ for (const R of Object.values(ROOMS)) {
 
 // room names painted on the corridor floor
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
-for (const R of Object.values(ROOMS)) {
-  const p = canvasPlane(2.6, 0.52, 520, 104), { ctx, cv, tex } = p;
+const roomSigns = {};
+function drawRoomTitle(k, title) {
+  const { ctx, cv, tex } = roomSigns[k];
+  ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = 'rgba(255,255,255,.93)'; roundRect(ctx, 4, 4, cv.width - 8, cv.height - 8, 44); ctx.fill();
-  ctx.fillStyle = '#3b3f49'; ctx.font = '800 50px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(R.title.toUpperCase(), cv.width / 2, cv.height / 2 + 3); tex.needsUpdate = true;
+  ctx.fillStyle = '#3b3f49'; ctx.font = `800 ${title.length > 14 ? 42 : 50}px Segoe UI`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(title.toUpperCase(), cv.width / 2, cv.height / 2 + 3); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; tex.needsUpdate = true;
+}
+for (const [k, R] of Object.entries(ROOMS)) {
+  const p = canvasPlane(2.6, 0.52, 520, 104); roomSigns[k] = p; drawRoomTitle(k, R.title);
   p.mesh.rotation.x = -Math.PI / 2; p.mesh.position.set(R.door, 0.04, R.cz < 0 ? -1.2 : 1.2); scene.add(p.mesh);
 }
 
@@ -287,7 +308,7 @@ mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.24, 14), '#f0643f', 15.0, 1.12, 1.3
 function character(a) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const suit = a.acc === 'tie', shirt = suit ? '#2d2b38' : a.color, pants = suit ? '#2d2b38' : '#46505e';
-  mesh(new THREE.CapsuleGeometry(0.34, 0.42, 6, 14), shirt, 0, 1.3, 0, body);
+  const shirts = [mesh(new THREE.CapsuleGeometry(0.34, 0.42, 6, 14), shirt, 0, 1.3, 0, body)];
   const legs = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(s * 0.16, 0.9, 0); body.add(hip);
@@ -308,7 +329,7 @@ function character(a) {
   const arms = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(s * 0.43, 1.68, 0); body.add(pivot);
-    mesh(new THREE.CapsuleGeometry(0.1, 0.42, 4, 8), shirt, 0, -0.3, 0, pivot);
+    shirts.push(mesh(new THREE.CapsuleGeometry(0.1, 0.42, 4, 8), shirt, 0, -0.3, 0, pivot));
     mesh(new THREE.SphereGeometry(0.1, 10, 8), a.skin, 0, -0.6, 0, pivot);
     arms.push(pivot);
   }
@@ -332,7 +353,7 @@ function character(a) {
     box(0.42, 0.08, 0.06, '#ffffff', 0, 1.74, -0.28, body, 0.02);
   }
   g.traverse(m => { if (m.isMesh) m.userData.agent = a.key; });
-  return { g, body, head, arms, legs };
+  return { g, body, head, arms, legs, shirts };
 }
 
 // sit / stand / walk, plus what the arms do: type, wave or rest
@@ -433,7 +454,7 @@ for (const [key, a] of Object.entries(AGENTS)) {
   ch.g.traverse(m => { if (m.isMesh) clickables.push(m); });
   const label = document.createElement('div');
   label.className = 'agent-label';
-  label.innerHTML = `<div class="bubble idle"></div><div class="name" style="background:${a.color}">${a.name}<span class="count" hidden></span><span class="errn" hidden></span></div>`;
+  label.innerHTML = `<div class="bubble idle"></div><div class="name" style="background:${a.color}"><span class="nm">${a.name}</span><span class="count" hidden></span><span class="errn" hidden></span></div>`;
   label.addEventListener('click', () => openAgent(key));
   $('#labels').append(label);
   stations[key] = { a, key, ...d, ch, label, busy: false, asking: false, sig: '', phase: Math.random() * 6,
@@ -501,7 +522,7 @@ canvas.addEventListener('pointerup', e => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, activeCam);
-  const hit = ray.intersectObjects(clickables, false).find(h => h.object.visible && h.object.userData.agent);
+  const hit = ray.intersectObjects(clickables, false).find(h => h.object.visible && h.object.userData.agent && !stations[h.object.userData.agent]?.hidden);
   if (hit) openAgent(hit.object.userData.agent);
 });
 canvas.addEventListener('pointermove', e => {
@@ -571,6 +592,7 @@ function bossStep(dt, t) {
   // whose monitor is in reach?
   let best = null, bd = 2.4;
   for (const st of Object.values(stations)) {
+    if (st.hidden) continue;
     for (const p of st.key === 'boss' ? [st.center] : [st.center, st.pos]) {
       const d = Math.hypot(p.x - B.pos.x, p.z - B.pos.z); if (d < bd) { bd = d; best = st.key; }
     }
@@ -578,7 +600,7 @@ function bossStep(dt, t) {
   if (best !== B.near) {
     B.near = best; const pr = $('#prompt');
     pr.hidden = !best;
-    if (best) pr.innerHTML = `<kbd>E</kbd> Open ${esc(AGENTS[best].name)}'s monitor`;
+    if (best) pr.innerHTML = `<kbd>E</kbd> Open ${esc(A(best).name)}'s monitor`;
   }
   placeLabel(B.label, B.pos, 2.8);
 }
@@ -636,10 +658,40 @@ function drawSign(o) {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = o?.color || '#3d3a4b'; roundRect(ctx, 0, 0, cv.width, cv.height, 30); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = '800 54px Segoe UI'; ctx.textAlign = 'center';
-  ctx.fillText((o ? o.name : 'Clip Office') + ' HQ', cv.width / 2, 72); ctx.textAlign = 'left';
+  ctx.fillText((o ? o.name : 'Clip Office') + (isRes(o) ? ' · Research' : ' HQ'), cv.width / 2, 72); ctx.textAlign = 'left';
+  tex.needsUpdate = true;
+}
+function drawTrendBoard() {
+  const { ctx, cv, tex } = teamBoard, rep = repOf();
+  ctx.fillStyle = '#fbf7f0'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#2b2622'; ctx.font = '800 38px Segoe UI'; ctx.fillText('Trending this week', 30, 56);
+  const ts = (rep?.topics || []).slice(0, 7);
+  if (!ts.length) { ctx.font = '24px Segoe UI'; ctx.fillStyle = '#7a7068'; ctx.fillText('Waiting for the first report…', 30, 200); tex.needsUpdate = true; return; }
+  ts.forEach((t, i) => {
+    const y = 84 + i * 45, w = (cv.width - 380) * t.score / 100;
+    ctx.fillStyle = '#2b2622'; ctx.font = '600 25px Segoe UI'; ctx.fillText(t.name.slice(0, 17), 30, y + 28);
+    ctx.fillStyle = ['#e5483b', '#f28b70', '#f2c14e', '#3fae8c', '#5b7fe0', '#8a63d2', '#d9548c'][i]; roundRect(ctx, 270, y + 8, Math.max(8, w), 28, 8); ctx.fill();
+    ctx.fillStyle = '#2b2622'; ctx.font = '700 22px Segoe UI';
+    ctx.fillText(t.score + (t.delta ? (t.delta > 0 ? ' ▲' : ' ▼') + Math.abs(t.delta) : ''), 282 + w, y + 30);
+  });
+  tex.needsUpdate = true;
+}
+function drawIdeasBoard() {
+  const { ctx, cv, tex } = bossBoard, rep = repOf();
+  ctx.fillStyle = '#23212c'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = '#fff'; ctx.font = '800 34px Segoe UI'; ctx.fillText('Ideas for new offices', 30, 52);
+  const ideas = (rep?.ideas || []).slice(0, 5);
+  if (!ideas.length) { ctx.fillStyle = '#9a9aa8'; ctx.font = '24px Segoe UI'; ctx.fillText('The team is working on the first report.', 30, 200); tex.needsUpdate = true; return; }
+  ideas.forEach((i, n) => {
+    const y = 80 + n * 58;
+    ctx.fillStyle = n ? '#3a3748' : '#f2c14e'; roundRect(ctx, 30, y, 70, 44, 12); ctx.fill();
+    ctx.fillStyle = n ? '#fff' : '#23212c'; ctx.font = '800 26px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText(i.score, 65, y + 32); ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff'; ctx.font = '700 28px Segoe UI'; ctx.fillText(i.name.slice(0, 32), 120, y + 32);
+  });
   tex.needsUpdate = true;
 }
 function drawTeamBoard(o, jobs) {
+  if (isRes(o)) return drawTrendBoard();
   const { ctx, cv, tex } = teamBoard;
   ctx.fillStyle = '#fbf7f0'; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = '#2b2622'; ctx.font = '800 38px Segoe UI'; ctx.fillText('Pipeline', 30, 56);
@@ -657,6 +709,7 @@ function drawTeamBoard(o, jobs) {
   tex.needsUpdate = true;
 }
 function drawBossBoard(o) {
+  if (isRes(o)) return drawIdeasBoard();
   const { ctx, cv, tex } = bossBoard;
   ctx.fillStyle = '#23212c'; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = '#fff'; ctx.font = '800 34px Segoe UI'; ctx.fillText('Views · latest posts', 30, 52);
@@ -674,8 +727,64 @@ function drawBossBoard(o) {
   tex.needsUpdate = true;
 }
 
+// ------------------------------------------------------------------ team swap (clip office <-> research office)
+let teamKind = 'clip';
+function applyTeam() {
+  const kind = isRes() ? 'research' : 'clip';
+  if (kind === teamKind) return;
+  teamKind = kind;
+  for (const [k, st] of Object.entries(stations)) {
+    const a = A(k), hide = kind === 'research' && !RTEAM[k];
+    st.hidden = hide; st.ch.g.visible = !hide; st.label.style.display = hide ? 'none' : '';
+    st.label.querySelector('.nm').textContent = a.name;
+    st.label.querySelector('.name').style.background = a.color;
+    if (a.acc !== 'tie') for (const m of st.ch.shirts) m.material = M(a.color);
+    st.sig = '';
+    if (hide) drawScreen({ screen: st.screen, a: { name: 'Free desk' } }, ['Ready for a new agent'], '#6b7280');
+  }
+  for (const [k, R] of Object.entries(ROOMS)) drawRoomTitle(k, kind === 'research' ? RROOMS[k] || R.title : R.title);
+}
+
+// ---- research reports (loaded when the office's report version changes)
+const REPORTS = {};
+async function loadReport(o) {
+  const v = o.rstate?.version || 0, c = REPORTS[o.id];
+  if (c && (c.v === v || c.loading)) return;
+  REPORTS[o.id] = { ...(c || {}), loading: true };
+  try { const r = await api('/api/research/report', { office: o.id }); REPORTS[o.id] = { v, rep: r.report }; lastPanel = ''; update(); }
+  catch (_) { REPORTS[o.id] = { ...(c || {}), loading: false }; }
+}
+const repOf = () => REPORTS[cur]?.rep;
+function nextRun(o) {
+  const r = o.research || {};
+  if (!r.auto) return 'runs when you ask';
+  const today = new Date().toLocaleDateString('en-CA');          // YYYY-MM-DD, like the server
+  return `next ${o.rstate?.last_day === today ? 'tomorrow' : 'today'} ${hr(r.run_hour)}`;
+}
+const RIDLE = { scout: 'Waiting for the next run', highlighter: 'Waiting for the next run', splitter: 'Waiting for the Analyst', editor: 'Waiting for data', captioner: 'Waiting for the Analyst' };
+function resInfo(key) {
+  const o = office(), r = RTEAM[key], none = { text: '', cls: 'idle', busy: false, progress: null, queued: 0 };
+  if (!r) return none;
+  const rt = rtOf(r.id), rs = o.rstate || {}, rep = repOf();
+  if (rt.busy) return { text: rt.task || 'Working…', cls: '', busy: true, progress: rt.progress || null, queued: 0 };
+  if (key === 'boss') {
+    const running = rtOf('_run').running;
+    const text = running ? 'Research run in progress' : rs.status === 'error' ? 'Last run failed. Open me to see why'
+      : rs.last_run ? `Report ${ago(rs.last_run)} · ${nextRun(o)}` : 'No report yet. Run research now?';
+    return { ...none, text, cls: !running && rs.status === 'error' ? 'ask' : '' };
+  }
+  if (rep && !rtOf('_run').running) {
+    const t = { scout: rep.shorts?.length && `${rep.shorts.length} hot Shorts logged`, highlighter: rep.tiktok?.ok ? `${rep.tiktok.hashtags.length} TikTok hashtags logged` : 'TikTok page unreadable last run',
+                splitter: `${Object.values(rep.sources || {}).flat().length} source creators found`, editor: rep.topics?.[0] && `Hottest: ${rep.topics[0].name} (${rep.topics[0].score})`,
+                captioner: rep.ideas?.length && `${rep.ideas.length} office ideas ready` }[key];
+    if (t) return { ...none, text: t };
+  }
+  return { ...none, text: RIDLE[key] };
+}
+
 // ------------------------------------------------------------------ per-agent status
 function agentInfo(key) {
+  if (isRes()) return resInfo(key);
   const jobs = jobsOf(), rt = rtOf(key), stg = AGENT_STAGE[key];
   const mine = jobs.filter(j => j.stage === stg);
   const queued = mine.filter(j => j.status === 'queued').length;
@@ -705,12 +814,14 @@ function agentInfo(key) {
 
 function updateStations() {
   for (const [key, st] of Object.entries(stations)) {
+    if (st.hidden) continue;
     const info = agentInfo(key);
     const wasActive = st.busy || st.asking;
-    st.busy = info.busy && key !== 'boss' || (key === 'boss' && rtOf('boss').busy);
+    st.busy = isRes() ? info.busy : info.busy && key !== 'boss' || (key === 'boss' && rtOf('boss').busy);
     st.asking = info.cls === 'ask';
     if (wasActive && !st.busy && !st.asking) st.idleSince = performance.now() / 1000;   // lounge in a few seconds
-    const failed = jobsOf().filter(j => j.stage === AGENT_STAGE[key] && j.status === 'error').length;
+    const failed = isRes() ? +(key === 'boss' && office().rstate?.status === 'error')
+      : jobsOf().filter(j => j.stage === AGENT_STAGE[key] && j.status === 'error').length;
     const en = st.label.querySelector('.errn'); en.hidden = !failed; en.textContent = '!' + (failed > 1 ? failed : '');
     const b = st.label.querySelector('.bubble');
     b.textContent = info.text; b.className = 'bubble ' + info.cls;
@@ -726,8 +837,20 @@ function updateStations() {
         const j = jobsOf().find(j => mineSrc(j) && j.status !== 'error' && j.id === rtOf(key).job) || jobsOf().filter(mineSrc).at(-1);
         if (j) extra = (ctx, cv) => { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2; ctx.beginPath(); j.curve.forEach((v, i) => { const x = 12 + i * (cv.width - 24) / j.curve.length, y = cv.height - 32 - v * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); };
       }
-      if (key === 'boss') { const st2 = office()?.boss?.stats; if (st2?.posts) lines.push(`${st2.posts} posts tracked · best ${fmtN(st2.best?.views)}`); }
-      drawScreen(st, lines, st.a.color, info.progress, extra);
+      if (key === 'boss' && !isRes()) { const st2 = office()?.boss?.stats; if (st2?.posts) lines.push(`${st2.posts} posts tracked · best ${fmtN(st2.best?.views)}`); }
+      if (isRes()) {
+        const rep = repOf();
+        if (rep && !st.busy) {
+          if (key === 'scout' && rep.shorts?.[0]) lines.push(`Top: ${rep.shorts[0].title}`);
+          if (key === 'highlighter') lines.push((rep.tiktok?.hashtags || []).slice(0, 6).map(h => '#' + h.name).join(' '));
+          if (key === 'captioner' && rep.ideas?.[0]) lines.push(`#1 idea: ${rep.ideas[0].name}`);
+          if (key === 'editor') extra = (ctx, cv) => (rep.topics || []).slice(0, 6).forEach((t, i) => {
+            ctx.fillStyle = ['#e5483b', '#f28b70', '#f2c14e', '#3fae8c', '#5b7fe0', '#8a63d2'][i];
+            ctx.fillRect(14 + i * 50, cv.height - 18 - t.score * 0.7, 38, t.score * 0.7);
+          });
+        }
+      }
+      drawScreen({ screen: st.screen, busy: st.busy, a: A(key) }, lines, A(key).color, info.progress, extra);
     }
   }
 }
@@ -789,11 +912,12 @@ function agentPlace(k) {
 }
 function renderTerminal() {
   if (!termAgent) return;
-  const k = termAgent, a = AGENTS[k], rt = rtOf(k), info = agentInfo(k);
+  const k = termAgent, a = A(k), rt = rtOf(isRes() ? RTEAM[k]?.id : k), info = agentInfo(k);
   const lines = [];
-  for (const j of jobsOf()) for (const [ts, who, text] of j.log || []) if (who === k) lines.push([ts, text]);
+  if (isRes()) { for (const [ts, who, text] of office()?.rstate?.log || []) if (who === RTEAM[k]?.id) lines.push([ts, text]); }
+  else for (const j of jobsOf()) for (const [ts, who, text] of j.log || []) if (who === k) lines.push([ts, text]);
   lines.sort((x, y) => x[0] - y[0]);
-  if (k === 'boss') for (const i of office()?.boss?.insights || []) lines.push([0, `note for ${AGENTS[i.agent]?.name || i.agent}: ${i.text}`]);
+  if (k === 'boss' && !isRes()) for (const i of office()?.boss?.insights || []) lines.push([0, `note for ${AGENTS[i.agent]?.name || i.agent}: ${i.text}`]);
   const failed = jobsOf().filter(j => j.stage === AGENT_STAGE[k] && j.status === 'error').length;
   const status = `state: <b>${esc(agentPlace(k))}</b>&nbsp;&nbsp; task: <b>${esc(rt.task || info.text)}</b>&nbsp;&nbsp; queue: <b>${info.queued}</b>&nbsp;&nbsp; failed: <b class="${failed ? 'bad' : ''}">${failed}</b>`;
   const body = lines.slice(-80).map(([ts, t]) => `<div class="ln ${/^Problem/.test(t) ? 'bad' : /Rendered|ready|Found|Sent to|posted|handled/i.test(t) ? 'good' : ''}"><span class="ts">${ts ? clockTime(ts) : '--:--:--'}</span>${esc(t)}</div>`).join('')
@@ -812,8 +936,13 @@ $('#termClose').onclick = closeTerminal;
 $('#bossExit').onclick = exitBoss;
 
 // ------------------------------------------------------------------ handoff detection
-let prev = null;
+let prev = null, prevStep = null;
 function detectHandoffs() {
+  if (isRes()) {
+    const step = rtOf('_run').step || null;
+    if (prevStep && step && step !== prevStep) fly(RBY[prevStep], RBY[step], whoColor(step));
+    prevStep = step; return;
+  }
   const now = new Map(jobsOf().map(j => [j.id, j]));
   if (prev) {
     for (const [id, j] of now) {
@@ -827,15 +956,20 @@ function detectHandoffs() {
 }
 
 // ------------------------------------------------------------------ UI: tabs, chips
+const setHtml = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };   // keeps clicks from landing on replaced buttons
 function renderTabs() {
-  $('#tabs').innerHTML = S.offices.map(o => {
+  setHtml($('#tabs'), S.offices.map(o => {
     const n = S.jobs.filter(j => j.office === o.id && j.stage === 'upload' && j.status === 'waiting').length;
-    return `<button class="tab ${o.id === cur ? 'active' : ''}" data-office="${esc(o.id)}"><span class="dot" style="background:${esc(o.color)}"></span>${esc(o.name)}${n ? `<span class="badge">${n}</span>` : ''}</button>`;
-  }).join('');
+    return `<button class="tab ${o.id === cur ? 'active' : ''}" data-office="${esc(o.id)}"><span class="dot" style="background:${esc(o.color)}"></span>${isRes(o) ? '🔎 ' : ''}${esc(o.name)}${n ? `<span class="badge">${n}</span>` : ''}</button>`;
+  }).join(''));
   const o = office();
-  const srcs = o?.sources || [];
-  $('#chips').innerHTML = srcs.map(s => `<span class="chip" data-src="${esc(s)}">${esc(s.replace(/^https?:\/\/(www\.)?youtube\.com\//, ''))}</span>`).join('') +
-    (srcs.length > 1 ? `<span class="chip all" data-all="1">Scout all saved sources</span>` : '');
+  const res = isRes(o), srcs = res ? (o.research?.topics || []).slice(0, 14) : o?.sources || [];
+  setHtml($('#chips'), srcs.map(s => `<span class="chip" data-src="${esc(s)}">${esc(s.replace(/^https?:\/\/(www\.)?youtube\.com\//, ''))}</span>`).join('') +
+    (srcs.length > 1 && !res ? `<span class="chip all" data-all="1">Scout all saved sources</span>` : ''));
+  $('.cmd-label').innerHTML = res ? 'Ask the <b>Research team</b> to dig into one topic' : 'Tell <b>Scout</b> where to look';
+  $('#cmdInput').placeholder = res ? 'A topic, e.g. golf, kpop, f1, true crime podcasts' : '@youtuber, a channel or video link, or search words';
+  $('#command button[type=submit]').textContent = res ? 'Research it' : 'Send Scout';
+  $('#folderBtn').hidden = res;
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-office]'); if (b) switchOffice(b.dataset.office); });
 $('#chips').addEventListener('click', e => {
@@ -845,15 +979,16 @@ $('#chips').addEventListener('click', e => {
 });
 function switchOffice(id) {
   cur = id; try { localStorage.setItem('office', id); } catch (_) { }
-  prev = null; view = { kind: 'team' }; lastPanel = '';
+  prev = null; prevStep = null; view = { kind: 'team' }; lastPanel = '';
   for (const st of Object.values(stations)) Object.assign(st, { at: null, want: null, end: null, path: [], busy: false, asking: false, idleSince: -99 });
   closeTerminal();
   if (!$('#chat').hidden) renderChat();
-  update();
+  update(); renderPanel(true);
 }
 $('#command').addEventListener('submit', e => {
   e.preventDefault();
   const v = $('#cmdInput').value.trim(); if (!v || !cur) return;
+  if (isRes()) return act(async () => { await api('/api/research/run', { office: cur, focus: v }); $('#cmdInput').value = ''; toast(`The Research team is digging into “${v}”.`); refresh(); });
   act(async () => { await api('/api/scout', { office: cur, source: v }); $('#cmdInput').value = ''; toast('Scout is on it.'); refresh(); });
 });
 
@@ -945,6 +1080,7 @@ function panelHtml() {
   const o = office();
   if (!o) return [`<h2>Welcome to Clip Office</h2><p>One office per TikTok / Shorts account.</p>`,
     `<div class="empty">Create your first office to hire the team.</div><button class="primary" data-act="newoffice">+ New office</button>`];
+  if (isRes(o)) return researchPanel(o);
   const jobs = jobsOf();
   if (view.kind === 'team') {
     const rows = Object.entries(AGENTS).map(([k, a]) => {
@@ -967,6 +1103,7 @@ function panelHtml() {
         <div class="skyinfo">${esc(skyText())}</div></div>
       <div class="section">Team</div>${rows}
       ${o.notes ? `<div class="section">Office rules</div><div class="hint">${esc(o.notes)}</div>` : ''}
+      ${researchTips(o)}
       <div class="section">Events</div>
       ${events.length ? `<div class="events">${events.map(([ts, who, t]) => `<div class="ev"><span class="ts">${clockTime(ts)}</span><b style="color:${AGENTS[who]?.color || '#aaa'}">${esc(AGENTS[who]?.name || who)}</b> ${esc(t)}</div>`).join('')}</div>` : '<div class="empty">Quiet so far.</div>'}
       <div class="section">Recent work</div>
@@ -1031,6 +1168,90 @@ function panelHtml() {
   return ['', ''];
 }
 
+// ---- Research office panel
+const shortRow = v => `<a class="short" href="https://www.youtube.com/shorts/${esc(v.id)}" target="_blank" rel="noopener">
+  <span class="thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg')"></span>
+  <span class="st"><b>${esc(v.title)}</b><small>${esc(v.channel)} · ${fmtN(v.views)} views · ${fmtN(v.vpd)}/day${v.subs ? ' · ' + fmtN(v.subs) + ' subs' : ''}</small></span></a>`;
+const ideaCard = (i, n, key = n) => `<div class="idea">
+  <div class="ihead"><span class="score ${n ? '' : 'top'}">${i.score}</span><b>${esc(i.name)}</b></div>
+  <div class="m">${esc(i.niche)} · ${i.mode === 'parts' ? 'full episodes in parts' : 'highlights'}${i.clip_length ? ' · ' + esc(i.clip_length) : ''}</div>
+  <div class="why">${esc(i.why)}</div>
+  ${i.evidence ? `<div class="hint">📊 ${esc(i.evidence)}</div>` : ''}
+  ${i.hook ? `<div class="hint">🎣 ${esc(i.hook)}</div>` : ''}
+  ${i.sources?.length ? `<div class="hint">🎬 Sources to clip: ${i.sources.map(esc).join(', ')}</div>` : ''}
+  ${i.hashtags ? `<div class="hint">${esc(i.hashtags)}</div>` : ''}
+  ${i.risk ? `<div class="hint warn">⚠ ${esc(i.risk)}</div>` : ''}
+  <div class="acts"><button class="small primary" data-act="ideaoffice" data-n="${key}">Open this as a new office</button></div></div>`;
+const topicRow = t => `<details class="topic" data-k="t:${esc(t.name)}"><summary><span class="score">${t.score}</span><b>${esc(t.name)}</b>
+  ${t.delta ? `<span class="delta ${t.delta > 0 ? 'up' : 'down'}">${t.delta > 0 ? '▲' : '▼'}${Math.abs(t.delta)}</span>` : ''}
+  <small>${fmtN(t.heat)}/day${t.eng != null ? ' · ' + (t.eng * 100).toFixed(1) + '% eng' : ''}${t.breakouts ? ' · ' + t.breakouts + ' breakout' + (t.breakouts > 1 ? 's' : '') : ''}${t.tiktok?.length ? ' · TikTok #' + esc(t.tiktok[0]) : ''}</small></summary>
+  ${(t.examples || []).map(shortRow).join('')}${t.words?.length ? `<div class="hint">Hot words: ${t.words.map(esc).join(', ')}</div>` : ''}</details>`;
+function tiktokHtml(rep) {
+  const tk = rep.tiktok || {};
+  if (!tk.ok) return `<div class="hint warn">${esc(tk.note || 'No TikTok data this run.')}</div>`;
+  return `<div class="tags">${(tk.hashtags || []).slice(0, 24).map(h => `<span class="tag ${h.new ? 'new' : ''}" title="${h.posts ? fmtN(h.posts) + ' posts' : ''}${h.industry ? ' · ' + esc(h.industry) : ''}">#${esc(h.name)}${h.new ? ' <i>new</i>' : h.rank_diff > 0 ? ' <i>▲' + h.rank_diff + '</i>' : ''}</span>`).join('')}</div>
+    ${tk.songs?.length ? `<div class="hint">🎵 Trending sounds: ${tk.songs.slice(0, 8).map(x => esc(x.name + (x.author ? ' – ' + x.author : ''))).join(' · ')}</div>` : ''}
+    ${tk.creators?.length ? `<div class="hint">⭐ Rising creators: ${tk.creators.slice(0, 8).map(x => esc(x.name)).join(', ')}</div>` : ''}`;
+}
+function tipsHtml(rep) {
+  const offs = Object.entries(rep.offices || {});
+  return offs.length ? offs.map(([, t]) => `<div class="section">${esc(t.name)}</div>${(t.tips || []).map(x => `<div class="insight"><span>${esc(x)}</span></div>`).join('') || '<div class="empty">No tips this time.</div>'}`).join('')
+    : '<div class="empty">No clip offices to advise yet.</div>';
+}
+function sourcesHtml(rep) {
+  return Object.entries(rep.sources || {}).map(([t, cs]) => `<div class="section">${esc(t)}</div>` + (cs.length ? cs.map(c => `<div class="hint"><b>${esc(c.name)}</b> ${esc(c.ref)} · ${fmtN(c.views)} views on ${c.videos} long video(s) this month<br><small>${esc(c.example)}</small></div>`).join('') : '<div class="empty">None found.</div>')).join('');
+}
+function researchPanel(o) {
+  const rep = repOf(), rs = o.rstate || {}, cfg = o.research || {}, run = rtOf('_run');
+  const head = `<h2><span class="avatar" style="background:${esc(o.color)}">🔎</span>${esc(o.name)}</h2>
+    <p>Research office · ${esc(S.countries?.[cfg.country] || cfg.country || '')} · ${cfg.auto ? 'every day at ' + hr(cfg.run_hour) : 'runs when you ask'}</p>`;
+  const logs = rs.log || [];
+  const ev = l => `<div class="ev"><span class="ts">${clockTime(l[0])}</span><b style="color:${l[1] === 'lead' ? '#b9b2d6' : whoColor(l[1])}">${esc(whoName(l[1]))}</b> ${esc(l[2])}</div>`;
+  if (view.kind === 'agent') {
+    const k = view.agent, a = A(k), r = RTEAM[k];
+    if (!r) { view = { kind: 'team' }; return researchPanel(o); }
+    const mine = logs.filter(l => l[1] === r.id).slice(-15).reverse();
+    let body = '';
+    if (!rep) body = '<div class="empty">No report yet.</div>';
+    else if (k === 'scout') body = `<div class="section">Top Shorts this week</div>${(rep.shorts || []).slice(0, 15).map(shortRow).join('')}`;
+    else if (k === 'highlighter') body = `<div class="section">TikTok trending · ${esc(S.countries?.[rep.country] || rep.country)}</div>${tiktokHtml(rep)}`;
+    else if (k === 'splitter') body = sourcesHtml(rep);
+    else if (k === 'editor') body = `<div class="section">Topic scores</div><div class="hint">Score = views per day (40%), engagement (20%), small channels breaking out (20%), clip channels winning (10%), also trending on TikTok (10%).</div>${(rep.topics || []).map(topicRow).join('')}`;
+    else if (k === 'captioner') body = `<div class="section">Office ideas</div>${(rep.ideas || []).map((i, n) => ideaCard(i, n)).join('')}`;
+    else body = `<div class="section">Tips sent to your offices</div>${tipsHtml(rep)}`;
+    return [`<div class="headrow"><button class="ghost small back" data-act="team">← Team</button><button class="ghost small" data-act="term" data-a="${k}">Terminal</button></div>
+      <h2><span class="avatar" style="background:${a.color}">${a.name[0]}</span>${a.name}</h2><p>${esc(a.role)}</p>`,
+      body + `<div class="section">My log</div>${mine.length ? `<div class="events">${mine.map(ev).join('')}</div>` : '<div class="empty">Nothing yet.</div>'}`];
+  }
+  const rows = Object.keys(RTEAM).map(k => {
+    const a = A(k), info = agentInfo(k), pill = stations[k].busy ? ['work', 'working'] : info.cls === 'ask' ? ['ask', 'needs you'] : ['idle', agentPlace(k)];
+    return `<div class="agent-row" data-agent="${k}"><i style="background:${a.color}"></i><div class="who"><b>${a.name}</b><small>${esc(info.text)}</small></div><span class="pill ${pill[0]}">${esc(pill[1])}</span></div>`;
+  }).join('');
+  const by = rep ? (rep.by === 'builtin' ? `built-in rules${rep.why ? ' (' + esc(rep.why) + ')' : ''}` : 'Claude') : '';
+  return [head, `<button class="primary" style="width:100%" data-act="resrun" ${run.running ? 'disabled' : ''}>${run.running ? `Researching… (${esc(whoName(run.step))})` : 'Run research now'}</button>
+    <div class="hint">${run.running && rs.focus ? `Digging into <b>${esc(rs.focus)}</b>… ` : ''}${rs.last_run ? `Last report ${ago(rs.last_run)} · ideas by ${by}` : 'No full report yet. A full run takes a few minutes.'}</div>
+    ${(rs.errors || []).map(e => `<div class="hint warn">⚠ ${esc(e)}</div>`).join('')}
+    <div class="section">Team</div>${rows}
+    ${rep?.deep?.length ? `<div class="section">Deep dives</div>${rep.deep.map((d, n) => `<details class="topic deep" data-k="d:${esc(d.topic)}"><summary><b>🔍 ${esc(d.topic)}</b><small>${ago(d.ts)} · ${(d.ideas || []).length} idea(s)${d.topics?.[0] ? ' · score ' + d.topics[0].score : ''}</small></summary>
+      ${d.summary ? `<div class="summary">${esc(d.summary)}</div>` : ''}${(d.ideas || []).map((i, m) => ideaCard(i, m, `d${n}.${m}`)).join('')}${(d.topics || []).map(topicRow).join('')}</details>`).join('')}` : ''}
+    ${rep?.ts ? `${rep.summary ? `<div class="section">This week</div><div class="summary">${esc(rep.summary)}</div>` : ''}
+      <div class="section">Ideas for new offices</div>${(rep.ideas || []).map((i, n) => ideaCard(i, n)).join('') || '<div class="empty">No ideas this run.</div>'}
+      <div class="section">Hot topics</div>${(rep.topics || []).map(topicRow).join('')}
+      <div class="section">TikTok trending · ${esc(S.countries?.[rep.country] || rep.country)}</div>${tiktokHtml(rep)}
+      <div class="section">Top Shorts this week</div>${(rep.shorts || []).slice(0, 8).map(shortRow).join('')}
+      <div class="section">Tips sent to your offices</div>${tipsHtml(rep)}` : ''}
+    <div class="section">Events</div>${logs.length ? `<div class="events">${logs.slice(-12).reverse().map(ev).join('')}</div>` : '<div class="empty">Quiet so far.</div>'}`];
+}
+// tips the Research office left for a clip office
+function researchTips(o) {
+  const t = S.research_tips?.[o.id];
+  if (!t || (!t.tips?.length && !t.sources?.length)) return '';
+  const have = new Set((o.sources || []).map(s => s.toLowerCase()));
+  return `<div class="section">From ${esc(t.from)} · ${ago(t.ts)}</div>
+    ${(t.tips || []).map(x => `<div class="insight"><span class="who" style="background:#e5483b">Research</span><span>${esc(x)}</span></div>`).join('')}
+    ${t.sources?.length ? `<div class="hint">Long-form creators doing well in your niche this month:</div>${t.sources.map(c => `<div class="srcrow"><span><b>${esc(c.name)}</b> <small>${esc(c.ref)} · ${fmtN(c.views)} views</small></span>${have.has(c.ref.toLowerCase()) ? '<small>added ✓</small>' : `<button class="small ghost" data-act="addsrc" data-src="${esc(c.ref)}">Add as source</button>`}</div>`).join('')}` : ''}`;
+}
+
 // each office has its own browser window that stays logged in; show whether it is
 function loginBox(o) {
   const st = (S.logins || {})[o.id] || {};
@@ -1045,16 +1266,21 @@ function loginBox(o) {
   <div class="hint">Log in once per office. ${esc(o.name)}'s window remembers it, even after you restart Clip Office or your PC.</div>`;
 }
 
+let panelPress = false;                    // don't swap buttons out from under a click
+$('#panel').addEventListener('pointerdown', () => { panelPress = true; });
+addEventListener('pointerup', () => setTimeout(() => { panelPress = false; }, 50));
 function renderPanel(force = false) {
   const body = $('#panelBody');
+  if (!force && panelPress) return;
   if (!force && body.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
   if (!force && body.querySelector('video') && [...body.querySelectorAll('video')].some(v => !v.paused)) return;
   const [h, b] = panelHtml();
   const sig = h + b;
   if (sig === lastPanel) return;
   lastPanel = sig;
-  const scroll = body.scrollTop;
+  const scroll = body.scrollTop, open = [...body.querySelectorAll('details[data-k][open]')].map(d => d.dataset.k);
   $('#panelHead').innerHTML = h; body.innerHTML = b;
+  for (const d of body.querySelectorAll('details[data-k]')) if (open.includes(d.dataset.k)) d.open = true;
   if (!force) body.scrollTop = scroll;
 }
 
@@ -1070,6 +1296,16 @@ document.addEventListener('click', e => {
   if (a === 'bossmode') return B.on ? exitBoss() : enterBoss();
   if (a === 'sky') return setSky(btn.dataset.sky);
   if (a === 'newoffice') return openForm(null);
+  if (a === 'resrun') return act(async () => { await api('/api/research/run', { office: cur }); toast('The Research team is on it. A full run takes a few minutes.'); refresh(); });
+  if (a === 'addsrc') return act(async () => { await api('/api/office/add_source', { office: cur, source: btn.dataset.src }); toast('Added to saved sources. Click its chip to send Scout.'); refresh(); });
+  if (a === 'ideaoffice') {
+    const key = btn.dataset.n, rep = repOf(), d = /^d(\d+)\.(\d+)$/.exec(key);
+    const i = d ? rep?.deep?.[+d[1]]?.ideas?.[+d[2]] : rep?.ideas?.[+key]; if (!i) return;
+    const m = /(\d+)\s*[-–to]+\s*(\d+)/.exec(i.clip_length || '');
+    return openForm(null, { kind: 'clip', name: i.name, niche: i.niche, hashtags: i.hashtags, sources: i.sources, mode: i.mode,
+      min_len: m ? +m[1] : null, max_len: m ? +m[2] : null,
+      notes: [i.hook && 'Hook: ' + i.hook, i.risk && 'Watch out: ' + i.risk].filter(Boolean).join('\n') });
+  }
   if (a === 'bossrefresh') return act(async () => { await api('/api/boss/refresh', { office: cur }); toast('Boss is reading your latest numbers…'); refresh(); });
   if (a === 'retry') return act(async () => { await api('/api/job', { id, action: 'retry' }); refresh(); });
   if (a === 'delete') { if (confirm('Remove this from the office? (Video files on disk are kept.)')) act(async () => { await api('/api/job', { id, action: 'delete' }); refresh(); }); return; }
@@ -1113,9 +1349,11 @@ async function copyCaption(j, p) {
 // ------------------------------------------------------------------ office settings form
 const form = $('#officeForm');
 let editing = null;
-function openForm(o) {
+function openForm(o, pre = null) {
   editing = o;
-  $('#formTitle').textContent = o ? `${o.name} settings` : 'New office';
+  const kind = o ? (o.kind || 'clip') : (pre?.kind || 'clip');
+  form.kind.value = kind; form.dataset.kind = kind; $('#kindRow').hidden = !!o || !!pre;
+  $('#formTitle').textContent = o ? `${o.name} settings` : pre ? 'New office from a Research idea' : 'New office';
   $('#deleteOffice').hidden = !o;
   const s = o?.settings || { mode: 'highlights', part_len: 600, scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 15, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
   form.framing.innerHTML = (S?.framings || ['Blurred background']).map(f => `<option>${esc(f)}</option>`).join('');
@@ -1130,6 +1368,21 @@ function openForm(o) {
   form.part_len.value = String(s.part_len || 600);
   if (!form.part_len.value) form.part_len.value = '600';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
+  if (pre) {                                   // a Research idea fills in the new office
+    form.name.value = pre.name || ''; form.niche.value = pre.niche || ''; form.hashtags.value = pre.hashtags || '';
+    form.sources.value = (pre.sources || []).join('\n'); form.notes.value = pre.notes || '';
+    form.mode.value = pre.mode || 'highlights';
+    if (pre.min_len) form.min_len.value = pre.min_len;
+    if (pre.max_len) form.max_len.value = pre.max_len;
+  }
+  const r = o?.research || { country: 'US', run_hour: 8, auto: true, per_topic: 20, topics: S?.research_defaults || [] };
+  form.country.innerHTML = Object.entries(S?.countries || { US: 'United States' }).map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
+  form.country.value = r.country;
+  form.run_hour.innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${hr(h)}</option>`).join('');
+  form.run_hour.value = String(r.run_hour);
+  form.per_topic.value = r.per_topic || 20;
+  form.topics.value = (r.topics || []).join('\n');
+  form.auto.checked = r.auto !== false;
   const app = S?.app || { parallel: 2, gpu: true };
   form.parallel.value = String(app.parallel || 2);
   form.gpu.checked = app.gpu !== false;
@@ -1144,6 +1397,7 @@ form.gpu.onchange = () => act(async () => {
   const r = await api('/api/app/save', { gpu: form.gpu.checked });
   $('#encoderInfo').textContent = `Renders on: ${r.encoder}`;
 });
+form.kind.onchange = () => { form.dataset.kind = form.kind.value; };
 $('#cancelForm').onclick = () => $('#modal').hidden = true;
 $('#settingsBtn').onclick = () => openForm(office());
 $('#newOffice').onclick = () => openForm(null);
@@ -1161,6 +1415,17 @@ form.addEventListener('submit', e => {
   settings.mode = form.mode.value;
   settings.part_len = Number(form.part_len.value);
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
+  if (form.dataset.kind === 'research') return act(async () => {
+    await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
+    const r = await api('/api/office/save', {
+      id: editing?.id, kind: 'research', name: form.name.value, color: form.color.value, notes: form.notes.value,
+      research: { country: form.country.value, run_hour: Number(form.run_hour.value), auto: form.auto.checked,
+                  per_topic: Number(form.per_topic.value), topics: form.topics.value },
+    });
+    $('#modal').hidden = true;
+    toast(editing ? 'Saved.' : 'Research office opened. The team is starting its first report (a few minutes).');
+    await refresh(); switchOffice(r.id);
+  });
   act(async () => {
     await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
     const r = await api('/api/office/save', {
@@ -1188,6 +1453,7 @@ function renderChat() {
   log.innerHTML = h.length ? h.map(m => `<div class="cq">${esc(m.q)}</div>` +
     (m.a == null ? '<div class="ca typing">Thinking…</div>'
       : `<div class="ca ${m.by === 'builtin' ? 'bi' : ''}">${esc(m.a)}${m.why ? `<div class="why">Built-in answer because ${esc(m.why)}.</div>` : ''}</div>`)).join('')
+    : isRes() ? `<div class="empty">Ask the Research team: “Which new office should I open first?”, “Why is GTA 6 scoring so high?”, “What tips did you give RageQuit?”</div>`
     : `<div class="empty">Ask anything about ${esc(office()?.name || 'this office')}: “Did you get all the timestamps in the GTA video?”, “Why did clip 2 fail?”, “What's ready to post?”</div>`;
   log.scrollTop = log.scrollHeight;
 }
@@ -1217,6 +1483,8 @@ $('#chatKey').onclick = () => act(async () => {
 function update() {
   if (!S) return;
   if (!office() && S.offices.length) cur = S.offices[0].id;
+  applyTeam();
+  if (isRes()) loadReport(office());
   renderTabs();
   drawSign(office()); drawTeamBoard(office(), jobsOf()); drawBossBoard(office());
   detectHandoffs(); updateStations(); renderPanel(); renderTerminal();

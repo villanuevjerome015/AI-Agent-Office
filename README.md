@@ -32,6 +32,34 @@ Double-click **`Clip Office.pyw`** (or the desktop shortcut). A small "Clip Offi
 Needs: Windows, Python 3.12, `yt-dlp` and `ffmpeg` (winget), Chrome or Edge, and the
 [HighlightClipper](../HighlightClipper) folder beside this one (its `engine.py` does the detection, downloads and rendering).
 
+## Research office
+
+A second kind of office (**+ New office → Office type: Research office**). Its team doesn't make
+videos; it studies what's trending and tells you what to build next:
+
+- **Shorts Scout**: YouTube Shorts from this week, most viewed, for every topic on its watch list
+  and every clip office's niche, then the details of the strongest ones (upload time, likes,
+  comments, channel size).
+- **TikTok Watcher**: TikTok Creative Center, TikTok's own public trend charts (hashtags, sounds,
+  creators) for the country you pick. No login, so your posting accounts are never touched.
+- **Analyst**: scores each topic from 0 to 100: views per day (40%), engagement (20%), small
+  channels breaking out (20%), clip channels winning (10%), also trending on TikTok (10%), and
+  compares with earlier runs (▲/▼).
+- **Source Digger**: the long YouTube videos that did best this month for the top topics, which
+  are the creators a new clip office would clip.
+- **Strategist**: turns it into office ideas (niche, mode, clip length, hashtags, sources, hook,
+  risks) and tips for each clip office. Uses Claude through your Claude plan when Claude Code is
+  set up, otherwise fixed rules.
+- **Head of Research**: files the report. Each clip office shows its tips under
+  "From <Research office>", with **Add as source** buttons.
+
+It runs by itself once a day at the hour you choose (your PC must be on), or press **Run research
+now**. Type a topic in the box at the bottom left for a one-topic **deep dive**; it's kept beside
+the daily report. **Open this as a new office** on any idea fills in the new-office form for you.
+
+If TikTok's page can't be read (TikTok changes it now and then), the YouTube research still runs
+and the report says so. The page it got is saved in `data/research/` so the reader can be fixed.
+
 ## This PC (render speed)
 
 Settings → **This PC** applies to every office:

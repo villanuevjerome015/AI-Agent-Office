@@ -7,12 +7,14 @@ import os
 import re
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import office_chat as chat
 import office_core as core
+import office_research as research
 
 WEB = Path(__file__).resolve().parent / "web"
 PORT = 8765
@@ -47,7 +49,10 @@ def start_backend():
         pass
     global store, office
     store = core.Store()
+    for o in store.data["offices"]:
+        research.fill_defaults(o)
     office = core.Office(store)
+    research.scheduler(store)
 
 
 # --------------------------------------------------------------------------- API actions
@@ -58,6 +63,9 @@ def api_state(_body):
     snap["videos_root"] = str(core.VIDEOS_ROOT)
     snap["stale"] = code_build() != BUILD
     snap["chat"] = chat.status()
+    snap["research_tips"] = research.tips_for_all(store)
+    snap["countries"] = research.COUNTRIES
+    snap["research_defaults"] = research.DEFAULT_TOPICS
     snap["app"] = dict(store.data.get("app", {}), cpus=os.cpu_count() or 4)
     snap["logins"] = {o["id"]: core.login_status(o) for o in store.data["offices"]}
     return snap
@@ -81,6 +89,10 @@ def api_office_save(body):
     name = str(body.get("name", "")).strip()[:40]
     if not name:
         raise ValueError("Give the office a name.")
+    existing = store.office(str(body.get("id", "")))
+    kind = existing["kind"] if existing else ("research" if body.get("kind") == "research" else "clip")
+    if kind == "research":
+        return save_research_office(existing, name, body)
     tt, yt = core.clean_handle(body.get("tiktok", "")), core.clean_handle(body.get("youtube", ""))
     if not tt and not yt:
         raise ValueError("Add at least a TikTok or a YouTube Shorts @handle.")
@@ -92,6 +104,7 @@ def api_office_save(body):
                 oid += "x"
             o = {"id": oid, "color": core.COLORS[len(store.data["offices"]) % len(core.COLORS)]}
             core.fill_office_defaults(o)
+            research.fill_defaults(o)
             store.data["offices"].append(o)
         o.update(name=name, tiktok=tt, youtube=yt,
                  niche=str(body.get("niche", "")).strip()[:100],
@@ -124,6 +137,72 @@ def api_office_save(body):
             s["framing"] = body["settings"]["framing"]
         store.touch()
     return {"id": o["id"]}
+
+
+def _new_office_id(name: str) -> str:
+    oid = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:20] or "office"
+    while store.office(oid):
+        oid += "x"
+    return oid
+
+
+def save_research_office(o, name: str, body: dict):
+    r = body.get("research") or {}
+    first = o is None
+    with store.lock:
+        if first:
+            o = {"id": _new_office_id(name), "kind": "research",
+                 "color": core.COLORS[len(store.data["offices"]) % len(core.COLORS)]}
+            core.fill_office_defaults(o)
+            research.fill_defaults(o)
+            store.data["offices"].append(o)
+        o.update(name=name, notes=str(body.get("notes", "")).strip()[:600])
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", str(body.get("color", ""))):
+            o["color"] = body["color"]
+        rs = o["research"]
+        if r.get("country") in research.COUNTRIES:
+            rs["country"] = r["country"]
+        if "run_hour" in r:
+            rs["run_hour"] = max(0, min(23, int(r["run_hour"])))
+        if "auto" in r:
+            rs["auto"] = bool(r["auto"])
+        if "per_topic" in r:
+            rs["per_topic"] = max(5, min(40, int(r["per_topic"])))
+        if "topics" in r:
+            t = r["topics"]
+            t = re.split(r"[\n,]+", t) if isinstance(t, str) else t
+            rs["topics"] = list(dict.fromkeys(x.strip()[:60] for x in t if str(x).strip()))[:40] or list(research.DEFAULT_TOPICS)
+        store.touch()
+    if first:                      # a new Research office gets to work straight away
+        o["rstate"]["last_day"] = time.strftime("%Y-%m-%d")
+        research.start_run(store, o)
+    return {"id": o["id"]}
+
+
+def api_research_run(body):
+    o = _office(body)
+    if not research.is_research(o):
+        raise ValueError("That isn't a Research office.")
+    research.start_run(store, o, str(body.get("focus", "")))
+    return {}
+
+
+def api_research_report(body):
+    o = _office(body)
+    return {"report": research.report(o["id"])}
+
+
+def api_add_source(body):
+    o = _office(body)
+    src = str(body.get("source", "")).strip()[:200]
+    if not src:
+        raise ValueError("No source given.")
+    core.parse_source(src)           # same check as the Scout box
+    with store.lock:
+        if src.lower() not in (s.lower() for s in o["sources"]):
+            o["sources"] = (o["sources"] + [src])[:20]
+        store.touch()
+    return {"sources": o["sources"]}
 
 
 def api_office_delete(body):
@@ -273,6 +352,8 @@ ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
           "/api/login": api_login, "/api/shutdown": api_shutdown,
           "/api/chat": api_chat, "/api/chat/key": api_chat_key,
+          "/api/research/run": api_research_run, "/api/research/report": api_research_report,
+          "/api/office/add_source": api_add_source,
           "/api/app/save": api_app_save, "/api/encoder": api_encoder}
 
 
