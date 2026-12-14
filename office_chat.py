@@ -1,18 +1,23 @@
 """The office chatbot: answers questions about what the team did, from the office's own data.
 
-Two brains:
-  * Claude (when the `anthropic` package is installed and a Claude Console sign-in or API key
-    is available): understands any question, reads a compact snapshot of the office.
+Three brains, tried in this order:
+  * Claude Code (when installed and logged in on this PC): Claude through the owner's own
+    Pro/Max subscription, so no API credits. Runs `claude -p` with every tool switched off.
+  * Claude API (when the `anthropic` package is installed and a key or Console sign-in exists).
   * Built-in (always there, free, offline): answers the common questions with fixed rules.
-If Claude isn't set up, or a call fails, the built-in brain answers instead.
+If one isn't set up, or a call fails, the next answers instead.
 
 The chatbot only reads. It never changes jobs, settings or files.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import time
+from pathlib import Path
 
 import office_core as core
 
@@ -31,8 +36,9 @@ videos the office already used, Shorts, live streams, and videos under 90 s or o
 "Most replayed" graph, timestamps viewers wrote in comments (it reads up to about 400 comments), and \
 audio loudness spikes (only when there is no Most replayed graph). It keeps the top N moments, where N \
 is the office's "clips per video" setting, each between the min and max clip length. Its notes say \
-which signals were available and how many comment timestamps it found. Timestamps beyond the top N \
-are not clipped.
+which signals were available and how many comment timestamps it found; comment_timestamps lists each \
+timestamp viewers wrote as "m:ss xN" (N = how many comments). Compare them with the clips' times to say \
+which were clipped. Timestamps beyond the top N moments are not clipped.
 - Splitter (parts mode) cuts the whole video, in order, into parts no longer than the part length, \
 cutting at pauses in speech when the video has captions.
 - Editor downloads each clip or part and renders a 1080x1920 video with subtitles, headline and \
@@ -80,8 +86,22 @@ def sdk_installed() -> bool:
         return False
 
 
+def claude_code_exe() -> str | None:
+    """The Claude Code CLI. A windowless app may not have the user's full PATH, so also look
+    where the native Windows installer puts it."""
+    exe = shutil.which("claude")
+    if exe:
+        return exe
+    home = Path(os.environ.get("USERPROFILE") or Path.home())
+    for p in (home / ".local" / "bin" / "claude.exe", home / ".local" / "bin" / "claude",
+              Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"):
+        if p.is_file():
+            return str(p)
+    return None
+
+
 def status() -> dict:
-    return {"sdk": sdk_installed(), "key": bool(saved_key())}
+    return {"cc": bool(claude_code_exe()), "sdk": sdk_installed(), "key": bool(saved_key())}
 
 
 # --------------------------------------------------------------------------- office snapshot
@@ -109,7 +129,8 @@ def office_snapshot(store: core.Store, office: dict) -> dict:
             if j.get("kind") == "source":
                 e.update(creator=j.get("creator"), length=_t(j.get("duration")), views=j.get("views"),
                          why_picked=j.get("why"), mode=j.get("mode"), notes=j.get("notes"),
-                         clips_made=j.get("clips"))
+                         clips_made=j.get("clips"),
+                         comment_timestamps=_mentions_text(j) or None)
             else:
                 e.update(number=j.get("clip_no"), of_parts=j.get("part_of"),
                          time=f"{_t(j.get('start'))}-{_t(j.get('end'))}",
@@ -131,6 +152,14 @@ def office_snapshot(store: core.Store, office: dict) -> dict:
                  "top_tags": b.get("top_tags"), "best_hook_styles": b.get("hook_rank"), "errors": b.get("errors")},
         "jobs_oldest_first": out_jobs,
     }
+
+
+def _mentions_text(src: dict, limit: int = 80) -> str:
+    """'1:13 x5, 4:02 x1, ...' by time; the most-mentioned ones when there are many."""
+    ct = src.get("comment_times") or []
+    if len(ct) > limit:
+        ct = sorted(sorted(ct, key=lambda x: -x[1])[:limit])
+    return ", ".join(f"{_t(t)} x{n}" for t, n in ct)
 
 
 # --------------------------------------------------------------------------- Claude
@@ -167,6 +196,61 @@ def ask_claude(question: str, history: list, snap: dict) -> str:
     if resp.stop_reason == "max_tokens":
         answer += " …(cut off)"
     return answer or "I couldn't put an answer together. Try asking again."
+
+
+# --------------------------------------------------------------------------- Claude Code (Pro login)
+CC_DIR = core.DATA_DIR / "chat_workdir"     # an empty folder: nothing for Claude Code to read
+
+
+class ClaudeCodeError(RuntimeError):
+    pass
+
+
+def ask_claude_code(question: str, history: list, snap: dict) -> str:
+    exe = claude_code_exe()
+    if not exe:
+        raise ClaudeCodeError("Claude Code isn't installed")
+    CC_DIR.mkdir(parents=True, exist_ok=True)
+    prior = _history_text(history)
+    data = ("OFFICE DATA (JSON):\n" + json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
+            + (f"\n\nEARLIER IN THIS CHAT:\n{prior}" if prior else ""))
+    prompt = ("Answer the Boss's question below using only the office data given on stdin. "
+              "Reply in plain text, no markdown headings.\n\nQUESTION FROM THE BOSS:\n" + question)
+    env = dict(os.environ)
+    # an API key in the environment would bill the API instead of the Pro/Max subscription
+    env.pop("ANTHROPIC_API_KEY", None)
+    env.pop("ANTHROPIC_AUTH_TOKEN", None)
+    full = [exe, "-p", prompt, "--output-format", "json",
+            "--tools", "",                         # no file, shell or web access: answer from the data only
+            "--disallowedTools", "mcp__*",
+            "--strict-mcp-config", "--setting-sources", "user",
+            "--permission-prompts", "none", "--no-session-persistence",
+            "--append-system-prompt", SYSTEM]
+    basic = [exe, "-p", prompt, "--output-format", "json", "--tools", "", "--append-system-prompt", SYSTEM]
+    flags = 0x08000000 if os.name == "nt" else 0   # no console window flashing up
+    for args in (full, basic):                     # older Claude Code versions lack some flags
+        try:
+            r = subprocess.run(args, input=data, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", cwd=str(CC_DIR), env=env, timeout=240, creationflags=flags)
+        except subprocess.TimeoutExpired:
+            raise ClaudeCodeError("Claude Code took too long")
+        out = (r.stdout or "").strip()
+        try:
+            res = json.loads(out.splitlines()[-1]) if out else {}
+        except ValueError:
+            res = {}
+        if r.returncode == 0 and res.get("result") and not res.get("is_error"):
+            return str(res["result"]).strip()
+        err = (res.get("result") or r.stderr or out or "no answer").strip()
+        if args is full and re.search(r"unknown option|unrecognized|invalid option", err, re.I):
+            continue
+        low = err.lower()
+        if "log in" in low or "login" in low or "auth" in low:
+            raise ClaudeCodeError("Claude Code isn't logged in (open PowerShell, run: claude, and log in)")
+        if "limit" in low:
+            raise ClaudeCodeError("your Claude usage limit is reached for now")
+        raise ClaudeCodeError("Claude Code: " + err[:160])
+    raise ClaudeCodeError("Claude Code didn't answer")
 
 
 # --------------------------------------------------------------------------- built-in brain
@@ -209,6 +293,21 @@ def rule_answer(question: str, store: core.Store, office: dict) -> str:
         if src.get("error"):
             lines.append(f"It failed: {src['error']}")
         lines += [n for n in (src.get("notes") or [])]
+        ct = src.get("comment_times")
+        if ct:
+            def clipped(t):
+                return next((c for c in kids if float(c.get("start", 0)) <= t <= float(c.get("end", 0))), None)
+            inside = [(t, n) for t, n in ct if clipped(t)]
+            outside = [(t, n) for t, n in ct if not clipped(t)]
+            lines.append(f"Viewers mentioned {len(ct)} different timestamp(s) in the comments. "
+                         f"{len(inside)} fall inside a clip" + (":" if inside else "."))
+            lines += [f"  ✓ {_t(t)} ({n} comment{'s' if n > 1 else ''})" for t, n in inside[:15]]
+            if outside:
+                top = sorted(outside, key=lambda x: -x[1])[:10]
+                lines.append(f"Not clipped ({len(outside)}), most mentioned first:")
+                lines += [f"  · {_t(t)} ({n} comment{'s' if n > 1 else ''})" for t, n in top]
+        elif src.get("mode") != "parts" and src.get("status") == "done":
+            lines.append("(This video was analysed before the app kept the full timestamp list.)")
         if src.get("mode") == "parts":
             lines.append(f"Split into {len(kids)} part(s), each at most {_t(s.get('part_len', 600))}:")
         elif kids:
@@ -243,7 +342,7 @@ def rule_answer(question: str, store: core.Store, office: dict) -> str:
     return ("I'm the free built-in helper, so I only understand a few kinds of question:\n"
             "• “Did you get all the timestamps in <video>?” / “Why these clips?”\n"
             "• “What failed?”  • “What's ready to post?”  • “How are my views?”  • “What is everyone doing?”\n"
-            "Add a Claude key (the key button above) and I can answer anything about the office.")
+            "Install Claude Code and log in with your Claude plan, and I can answer anything about the office.")
 
 
 # --------------------------------------------------------------------------- entry point
@@ -251,6 +350,14 @@ def answer(store: core.Store, office: dict, question: str, history: list) -> dic
     question = question.strip()[:2000]
     if not question:
         raise ValueError("Type a question first.")
+    cc_why = None
+    if claude_code_exe():
+        try:
+            return {"answer": ask_claude_code(question, history, office_snapshot(store, office)), "by": "claude-code"}
+        except Exception as err:   # noqa: BLE001 - fall through to the next brain, and say why
+            cc_why = str(err) if isinstance(err, ClaudeCodeError) else f"Claude Code failed ({err.__class__.__name__})"
+            if not (sdk_installed() and saved_key()):
+                return {"answer": rule_answer(question, store, office), "by": "builtin", "why": cc_why}
     if sdk_installed():
         try:
             return {"answer": ask_claude(question, history, office_snapshot(store, office)), "by": "claude"}
@@ -270,4 +377,4 @@ def answer(store: core.Store, office: dict, question: str, history: list) -> dic
                 why = f"Claude didn't work ({err.__class__.__name__})"
             return {"answer": rule_answer(question, store, office), "by": "builtin", "why": why}
     return {"answer": rule_answer(question, store, office), "by": "builtin",
-            "why": "the Claude package isn't installed (run: pip install anthropic)"}
+            "why": cc_why or "Claude Code isn't installed on this PC"}

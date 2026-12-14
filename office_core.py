@@ -409,6 +409,9 @@ def run_highlighter(store: Store, office: dict, job: dict):
     job["curve"] = [round(max(a.curve[i:i + step]), 3) for i in range(0, len(a.curve), step)]
     job["notes"] = a.notes
     job["mode"] = "highlights"
+    # every timestamp viewers wrote in comments, [(second, comments)], so the chat can say exactly
+    # which were found and which became clips (older engines don't provide it)
+    job["comment_times"] = [list(x) for x in (getattr(a, "comment_times", None) or [])][:300]
     hs = sorted(a.highlights, key=lambda h: h.score, reverse=True)[: int(s["clips_per_video"])]
     hs.sort(key=lambda h: h.start)
     for n, h in enumerate(hs, 1):
