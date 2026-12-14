@@ -5,7 +5,7 @@ A 3D AI-agent office for clipping YouTube videos into TikTok / YouTube Shorts.
 
 | Desk | What it does |
 |---|---|
-| **Scout** | Give it a `@youtuber`, a channel or video link, or search words. It picks the uploads getting more views than that channel usually gets, and skips long-form videos the office already used. |
+| **Scout** | Give it a `@youtuber`, a channel or video link, or search words. It picks the newest long-form uploads by default (or the ones beating that channel's usual views, in Settings), and skips videos the office already used. |
 | **Highlighter** | Finds the best moments with YouTube's "Most replayed" graph, timestamps people mention in comments, and audio spikes. |
 | **Editor** | Renders 1080×1920 shorts: blurred background (or crop / bars), word-by-word subtitles, headline, @handle watermark. |
 | **Caption Master** | Writes the TikTok caption, YouTube title and hashtags. Uses the Boss's best hashtags and hook style. |

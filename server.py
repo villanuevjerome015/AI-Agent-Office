@@ -87,6 +87,8 @@ def api_office_save(body):
         for k in ("captions", "headline", "watermark"):
             if k in body.get("settings", {}):
                 s[k] = bool(body["settings"][k])
+        if body.get("settings", {}).get("scout_pick") in ("latest", "top"):
+            s["scout_pick"] = body["settings"]["scout_pick"]
         if body.get("settings", {}).get("framing") in core.engine.SHORT_FRAMING:
             s["framing"] = body["settings"]["framing"]
         store.touch()
