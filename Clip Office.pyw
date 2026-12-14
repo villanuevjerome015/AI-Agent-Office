@@ -17,14 +17,6 @@ sys.path.insert(0, str(HERE))
 URL = "http://127.0.0.1:8765/"
 
 
-def already_running() -> bool:
-    try:
-        with urlopen(URL + "api/ping", timeout=1.5) as r:
-            return json.loads(r.read()).get("app") == "clip-office"
-    except Exception:
-        return False
-
-
 def open_office():
     import office_core
     exe = office_core.browser_executable()
@@ -34,7 +26,44 @@ def open_office():
         webbrowser.open(URL)
 
 
-if already_running():
+def ping() -> dict | None:
+    try:
+        with urlopen(URL + "api/ping", timeout=1.5) as r:
+            j = json.loads(r.read())
+            return j if j.get("app") == "clip-office" else None
+    except Exception:
+        return None
+
+
+def stop_old() -> bool:
+    """An older copy is still running after an update: ask it to save and exit."""
+    import time
+    from urllib.request import Request
+    try:
+        tok = (HERE / "data" / ".token").read_text("utf-8").strip()
+        urlopen(Request(URL + "api/shutdown", data=b"{}", method="POST",
+                        headers={"Content-Type": "application/json", "X-Office-Token": tok}), timeout=3)
+    except Exception:
+        return False
+    for _ in range(30):
+        if not ping():
+            return True
+        time.sleep(0.3)
+    return False
+
+
+running = ping()
+if running and running.get("stale"):
+    if not stop_old():
+        root = tk.Tk()
+        root.withdraw()
+        from tkinter import messagebox
+        messagebox.showinfo("Clip Office", "Clip Office was updated, but the old version is still running.\n\n"
+                            "Click Stop on the small \"Clip Office is running\" window (it may be behind "
+                            "other windows or minimized in the taskbar), then open Clip Office again.")
+        sys.exit(0)
+    running = None
+if running:
     open_office()
     sys.exit(0)
 

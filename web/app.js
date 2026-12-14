@@ -1166,8 +1166,17 @@ function update() {
   drawSign(office()); drawTeamBoard(office(), jobsOf()); drawBossBoard(office());
   detectHandoffs(); updateStations(); renderPanel(); renderTerminal();
 }
+// the code on disk changed (git pull) but this server still runs the old code
+function staleBanner(on) {
+  let el = $('#staleBanner');
+  if (!on) { if (el) el.remove(); return; }
+  if (el) return;
+  el = document.createElement('div'); el.id = 'staleBanner';
+  el.innerHTML = '<b>Clip Office was updated.</b> Restart it to use the new version: click <b>Stop</b> on the small “Clip Office is running” window, then open Clip Office again. Unfinished work picks up where it left off.';
+  document.body.append(el);
+}
 async function refresh() {
-  try { S = await api('/api/state'); update(); $('#loading').hidden = true; }
+  try { S = await api('/api/state'); update(); $('#loading').hidden = true; staleBanner(S.stale); }
   catch (e) { $('#loading').textContent = 'Clip Office server is not running. Start it from the desktop shortcut.'; $('#loading').hidden = false; }
 }
 await refresh();
