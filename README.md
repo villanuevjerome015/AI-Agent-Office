@@ -54,10 +54,15 @@ Every work room has two desks. An agent added to `AGENTS` in `web/app.js` takes 
 Click **💬 Ask** to ask about the work: "Did you get all the timestamps in the GTA video?",
 "Why did clip 2 fail?", "What's ready to post?". It only reads the office's data; it never changes anything.
 
-- **Built-in helper** (free, offline): answers the common questions with fixed rules.
-- **Claude** (understands any question): install the SDK once with `pip install anthropic`
-  (needs Python 3.10+), then sign in with `ant auth login` (Claude Console account) or paste an
-  API key from console.anthropic.com with the **Claude key** button. The key is saved only in
-  `data/claude_key.txt` on this PC. Each question is a small paid API call (roughly a few cents
-  with Claude Opus 5.5 at low effort). If Claude isn't set up or a call fails, the built-in
-  helper answers and says why.
+It answers with the first of these that works:
+
+1. **Claude through your Claude plan** (Pro/Max): install Claude Code on this PC
+   (`irm https://claude.ai/install.ps1 | iex`), run `claude` once and log in. No API credits needed;
+   questions count toward your plan's usage limits. Claude Code runs with all tools switched off and
+   only sees the office data.
+2. **Claude API**: `pip install anthropic` (Python 3.10+) and a key from console.anthropic.com
+   (**Claude key** button; saved only in `data/claude_key.txt`). Paid per question.
+3. **Built-in helper** (free, offline): the common questions, with fixed rules.
+
+The Highlighter keeps every timestamp viewers wrote in the comments (needs HighlightClipper with
+`comment_times`), so the chat can list which were clipped and which weren't.

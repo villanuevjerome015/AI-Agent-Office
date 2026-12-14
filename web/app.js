@@ -1164,8 +1164,9 @@ form.addEventListener('submit', e => {
 const chatHist = {};                       // office id -> [{q, a, by}]
 function chatModeText() {
   const c = S?.chat || {};
-  if (!c.sdk) return 'Built-in helper';
-  return c.key ? 'Claude' : 'Claude (if signed in) · else built-in';
+  if (c.cc) return 'Claude (your plan, via Claude Code)';
+  if (c.sdk && c.key) return 'Claude (API key)';
+  return 'Built-in helper';
 }
 function renderChat() {
   const log = $('#chatLog'), h = chatHist[cur] || [];
@@ -1173,7 +1174,7 @@ function renderChat() {
   $('#chatKey').textContent = S?.chat?.key ? 'Claude key ✓' : 'Claude key';
   log.innerHTML = h.length ? h.map(m => `<div class="cq">${esc(m.q)}</div>` +
     (m.a == null ? '<div class="ca typing">Thinking…</div>'
-      : `<div class="ca ${m.by === 'builtin' ? 'bi' : ''}">${esc(m.a)}${m.why ? `<div class="why">Built-in answer: ${esc(m.why)}.</div>` : ''}</div>`)).join('')
+      : `<div class="ca ${m.by === 'builtin' ? 'bi' : ''}">${esc(m.a)}${m.why ? `<div class="why">Built-in answer because ${esc(m.why)}.</div>` : ''}</div>`)).join('')
     : `<div class="empty">Ask anything about ${esc(office()?.name || 'this office')}: “Did you get all the timestamps in the GTA video?”, “Why did clip 2 fail?”, “What's ready to post?”</div>`;
   log.scrollTop = log.scrollHeight;
 }
