@@ -13,12 +13,13 @@ const ago = ts => { if (!ts) return 'never'; const d = Date.now() / 1000 - ts; r
 const AGENTS = {
   scout:       { name: 'Scout',          role: 'Finds source videos on YouTube',            color: '#3fae8c', pos: [-11, -5.6], skin: '#f1c7a5', hair: '#4a2f1f', acc: 'cap' },
   highlighter: { name: 'Highlighter',    role: 'Picks the timestamps worth clipping',       color: '#e8a028', pos: [-5.5, -5.6], skin: '#c99272', hair: '#1f1a17', acc: 'glasses' },
+  splitter:    { name: 'Splitter',       role: 'Cuts whole episodes into TikTok-length parts', color: '#8a63d2', pos: [-2.4, -5.6], skin: '#d9a77f', hair: '#6b4a2e', acc: 'headset', room: 'highlighter' },
   editor:      { name: 'Editor',         role: 'Renders 9:16 shorts with subtitles',        color: '#5b7fe0', pos: [0, -5.6],   skin: '#f3d2b6', hair: '#c77b3a', acc: 'headphones', dual: true },
   captioner:   { name: 'Caption Master', role: 'Writes captions and picks hashtags',        color: '#d9548c', pos: [-2.5, 1.8], skin: '#8d5a3f', hair: '#2a1b14', acc: 'beret' },
   uploader:    { name: 'Uploader',       role: 'Asks you: post now or schedule',            color: '#f0643f', pos: [-8.8, 1.8], skin: '#e7b894', hair: '#5d3a22', acc: 'headset' },
   boss:        { name: 'Boss',           role: 'Tracks results and coaches the team',       color: '#3d3a4b', pos: [9.8, -4.2], skin: '#eac09c', hair: '#2b2b2b', acc: 'tie', big: true },
 };
-const STAGE_AGENT = { scout: 'scout', highlights: 'highlighter', edit: 'editor', caption: 'captioner', upload: 'uploader', live: 'boss' };
+const STAGE_AGENT = { scout: 'scout', highlights: 'highlighter', split: 'splitter', edit: 'editor', caption: 'captioner', upload: 'uploader', live: 'boss' };
 const AGENT_STAGE = Object.fromEntries(Object.entries(STAGE_AGENT).map(([s, a]) => [a, s]));
 const IDLE_YAW = -2.356;   // faces the camera when not working
 
@@ -120,7 +121,7 @@ const blocked = (x, z, r = 0.3) => solids.some(([x0, x1, z0, z1]) => x > x0 - r 
 const CW = 2;
 const ROOMS = {
   scout:       { cx: -12, cz: -6, door: -12, title: 'Scout' },
-  highlighter: { cx: -4,  cz: -6, door: -4,  title: 'Highlighter' },
+  highlighter: { cx: -4,  cz: -6, door: -4,  title: 'Highlighter · Splitter' },
   editor:      { cx: 4,   cz: -6, door: 4,   title: 'Editor' },
   boss:        { cx: 12,  cz: -6, door: 10,  title: 'Boss' },
   lounge:      { cx: -12, cz: 6,  door: -12, title: 'Lounge' },
@@ -266,7 +267,8 @@ for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++)
 box(0.7, 1.5, 0.7, '#e9eef2', -8.7, 0.75, 9.3, scene, 0.12); solidBox(-8.7, 9.3, 0.7, 0.7);
 mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 16), new THREE.MeshStandardMaterial({ color: '#8fd3f4', transparent: true, opacity: .7 }), -8.7, 1.9, 9.3);
 for (const [x, z, c] of [[-10, 5.2, '#f2c14e'], [-9.4, 6.6, '#d9548c']]) { const b = mesh(new THREE.SphereGeometry(0.5, 18, 12), c, x, 0.32, z); b.scale.set(1, 0.65, 1); solidBox(x, z, 0.9, 0.9); }
-const LOUNGE = [[-14.75, 4.5, -Math.PI / 2], [-14.75, 5.7, -Math.PI / 2], [-14.75, 6.9, -Math.PI / 2], [-12.5, 8.85, 0], [-11.1, 8.85, 0]];
+const LOUNGE = [[-14.75, 4.5, -Math.PI / 2], [-14.75, 5.7, -Math.PI / 2], [-14.75, 6.9, -Math.PI / 2], [-12.5, 8.85, 0], [-11.1, 8.85, 0], [-10, 5.2, -2.356], [-9.4, 6.6, -2.356],
+  [-13.2, 4.9, Math.PI], [-12.2, 7.3, Math.PI / 2], [-11.6, 4.6, -2.356]];   // the last three stand around the coffee table
 
 // pipeline room: meeting table under the live board
 box(3.8, 0.1, 1.8, '#a87d55', 12.6, 0.85, 6.9, scene, 0.05);
@@ -387,10 +389,31 @@ function wrap(ctx, text, w) {
 }
 
 // ------------------------------------------------------------------ the team in their rooms
-const DESKS = {
-  scout: ['n', -12, -7.3], highlighter: ['n', -4, -7.3], editor: ['n', 4, -7.3, { dual: true }],
-  boss: ['n', 12, -7.6, { W: 3.0, dark: true }], captioner: ['s', -4, 7.3], uploader: ['s', 4, 7.3],
-};
+// Two desks in every work room. Each agent takes a desk in its own room (AGENTS[k].room, else the
+// room with its name); a new agent with no room gets the first free desk anywhere. Desks nobody
+// uses stand ready with a "Free desk" screen, so adding a bot to AGENTS is all it takes.
+const DESK_SLOTS = [
+  ['scout', 'n', -13.6, -7.3], ['scout', 'n', -10.4, -7.3],
+  ['highlighter', 'n', -5.6, -7.3], ['highlighter', 'n', -2.4, -7.3],
+  ['editor', 'n', 2.4, -7.3], ['editor', 'n', 5.6, -7.3],
+  ['captioner', 's', -5.6, 7.3], ['captioner', 's', -2.4, 7.3],
+  ['uploader', 's', 2.4, 7.3], ['uploader', 's', 5.6, 7.3],
+];
+const DESK_OPTS = { editor: { dual: true } };
+const DESKS = { boss: ['n', 12, -7.6, { W: 3.0, dark: true }] };
+{
+  const free = DESK_SLOTS.slice();
+  const take = i => { const [room, f, x, z] = free.splice(i, 1)[0]; return { room, d: [f, x, z] }; };
+  const keys = Object.keys(AGENTS).filter(k => k !== 'boss');
+  for (const pass of [0, 1]) for (const k of keys) {        // pass 0: own room; pass 1: anywhere left
+    if (DESKS[k]) continue;
+    const want = AGENTS[k].room || (ROOMS[k] ? k : null);
+    const i = pass === 0 ? free.findIndex(sl => sl[0] === want) : 0;
+    if (i < 0 || !free.length) continue;
+    const t = take(i); AGENTS[k].room = t.room; DESKS[k] = [...t.d, DESK_OPTS[k]];
+  }
+  window.__freeDesks = free;
+}
 const stations = {};
 const clickables = [];
 let seatNo = 0;
@@ -402,6 +425,7 @@ for (const [key, a] of Object.entries(AGENTS)) {
   if (key === 'scout') { mesh(new THREE.SphereGeometry(0.26, 18, 14), '#5aa9e6', 0.8, DESK_Y + 0.38, -0.25, R); box(0.06, 0.16, 0.06, '#a87d55', 0.8, DESK_Y + 0.08, -0.25, R, 0.02); }
   if (key === 'highlighter') for (let i = 0; i < 3; i++) box(0.12, 0.3, 0.12, ['#f2c14e', '#ff7aa2', '#7ee0a0'][i], 0.7 + i * .17, DESK_Y + 0.15, -0.3, R, 0.05);
   if (key === 'captioner') for (let i = 0; i < 4; i++) { const n = box(0.32, 0.02, 0.32, ['#ffe066', '#ffadad', '#a0e7e5', '#caffbf'][i], 0.65 + (i % 2) * 0.36, DESK_Y + 0.01 + i * 0.01, -0.3 + Math.floor(i / 2) * 0.36, R, 0.01); n.rotation.y = i * .2; }
+  if (key === 'splitter') for (let i = 0; i < 3; i++) { const r = mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 18), '#2b2b33', 0.8, DESK_Y + 0.03 + i * 0.06, -0.25, R); mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 10), '#c9b8f0', 0, 0, 0, r); }
   if (key === 'uploader') box(0.28, 0.04, 0.5, '#222', 0.8, DESK_Y + 0.02, -0.1, R, 0.04);
   if (key === 'boss') { mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.4, 14), '#f2c14e', 1.1, DESK_Y + 0.2, -0.35, R); mesh(new THREE.SphereGeometry(0.2, 14, 10), '#f2c14e', 1.1, DESK_Y + 0.52, -0.35, R); }
   R.traverse(m => { if (m.isMesh) { m.userData.agent = key; clickables.push(m); } });
@@ -413,10 +437,16 @@ for (const [key, a] of Object.entries(AGENTS)) {
   label.addEventListener('click', () => openAgent(key));
   $('#labels').append(label);
   stations[key] = { a, key, ...d, ch, label, busy: false, asking: false, sig: '', phase: Math.random() * 6,
-                    lane: key === 'boss' ? 0 : seatNo - 2, seat: key === 'boss' ? null : LOUNGE[seatNo],
+                    lane: key === 'boss' ? 0 : seatNo - 2, seat: key === 'boss' ? null : LOUNGE[seatNo % LOUNGE.length],
                     pos: ch.g.position, yaw: 0, path: [], mode: 'stand', at: null, want: null, end: null, idleSince: -99 };
   if (key !== 'boss') seatNo++;
 }
+// spare desks, ready for new agents
+for (const [room, f, x, z] of window.__freeDesks) {
+  const d = desk(null, x, z, f);
+  drawScreen({ screen: d.screen, a: { name: 'Free desk' } }, ['Ready for a new agent'], '#6b7280');
+}
+
 // the uploader's parcel stack
 for (let i = 0; i < 3; i++) box(0.8, 0.5, 0.6, i === 1 ? '#bba58c' : '#c8b6a0', 6.9, 0.25 + i * 0.5, 9.2, scene, 0.03);
 solidBox(6.9, 9.2, 0.8, 0.6);
@@ -428,8 +458,9 @@ function wantOf(st) {
   return performance.now() / 1000 - st.idleSince > 6 ? 'lounge' : (st.want || 'lounge');
 }
 function spot(st, w) {
-  if (w === 'desk') return { room: st.key, pts: [st.stand, st.sit], yaw: st.sitYaw, mode: 'sit' };
-  if (w === 'stand') return { room: st.key, pts: [st.stand], yaw: IDLE_YAW, mode: 'stand' };
+  const room = st.a.room || st.key;
+  if (w === 'desk') return { room, pts: [st.stand, st.sit], yaw: st.sitYaw, mode: 'sit' };
+  if (w === 'stand') return { room, pts: [st.stand], yaw: IDLE_YAW, mode: 'stand' };
   const [x, z, yaw] = st.seat; return { room: 'lounge', pts: [new THREE.Vector3(x, 0, z)], yaw, mode: 'sit' };
 }
 function route(st, w) {
@@ -665,9 +696,9 @@ function agentInfo(key) {
   } else if (busy) {
     text = rt.task || 'Working…'; cls = '';
     if (key === 'editor' && rt.progress) { text += ` · ${Math.round(rt.progress)}%`; progress = rt.progress; }
-    if (key === 'scout' || key === 'highlighter') progress = rt.progress || null;
+    if (key === 'scout' || key === 'highlighter' || key === 'splitter') progress = rt.progress || null;
   } else if (queued) { text = `${queued} in my queue`; cls = ''; }
-  else text = { scout: 'Give me a @youtuber', highlighter: 'Waiting for videos', editor: 'Waiting for clips', captioner: 'Waiting for edits' }[key];
+  else text = { scout: 'Give me a @youtuber', highlighter: 'Waiting for videos', splitter: 'Waiting for episodes', editor: 'Waiting for clips', captioner: 'Waiting for edits' }[key];
   if (failed) text += ` · ${failed} failed`;
   return { text, cls, busy, progress, queued: queued + (busy && key !== 'uploader' && key !== 'boss' ? 1 : 0) };
 }
@@ -690,8 +721,9 @@ function updateStations() {
       st.sig = sig;
       const lines = [info.text];
       let extra = null;
-      if (key === 'highlighter') {
-        const j = jobsOf().find(j => j.kind === 'source' && j.curve && j.status !== 'error' && j.id === rtOf(key).job) || jobsOf().filter(j => j.kind === 'source' && j.curve).at(-1);
+      if (key === 'highlighter' || key === 'splitter') {
+        const mineSrc = j => j.kind === 'source' && j.curve && (j.mode === 'parts') === (key === 'splitter');
+        const j = jobsOf().find(j => mineSrc(j) && j.status !== 'error' && j.id === rtOf(key).job) || jobsOf().filter(mineSrc).at(-1);
         if (j) extra = (ctx, cv) => { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2; ctx.beginPath(); j.curve.forEach((v, i) => { const x = 12 + i * (cv.width - 24) / j.curve.length, y = cv.height - 32 - v * 60; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); };
       }
       if (key === 'boss') { const st2 = office()?.boss?.stats; if (st2?.posts) lines.push(`${st2.posts} posts tracked · best ${fmtN(st2.best?.views)}`); }
@@ -787,8 +819,8 @@ function detectHandoffs() {
     for (const [id, j] of now) {
       const p = prev.get(id);
       if (p && p.stage !== j.stage) fly(STAGE_AGENT[p.stage], STAGE_AGENT[j.stage], AGENTS[STAGE_AGENT[j.stage]].color);
-      if (!p && j.kind === 'source') fly('scout', 'highlighter', AGENTS.highlighter.color);
-      if (!p && j.kind === 'clip') fly('highlighter', 'editor', AGENTS.editor.color);
+      if (!p && j.kind === 'source') { const to = STAGE_AGENT[j.stage] === 'splitter' ? 'splitter' : 'highlighter'; fly('scout', to, AGENTS[to].color); }
+      if (!p && j.kind === 'clip') fly(j.part_of ? 'splitter' : 'highlighter', 'editor', AGENTS.editor.color);
     }
   }
   prev = new Map([...now].map(([id, j]) => [id, { stage: j.stage }]));
@@ -840,12 +872,14 @@ function stageChip(j) {
   }
   return `<span class="stage">Done</span>`;
 }
+const clipName = j => j.part_of ? `Part ${j.clip_no}/${j.part_of}` : `Clip ${j.clip_no}`;
+const isPartsSrc = j => j.stage === 'split' || (j.stage !== 'highlights' && j.mode === 'parts');
 function jobCard(j, opts = {}) {
   const thumb = j.video_id ? `<div class="thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(j.video_id)}/mqdefault.jpg')"></div>` : '';
   let title, meta;
-  if (j.kind === 'scout') { title = 'Scout: ' + j.source; meta = j.found != null ? `${j.found} video(s) sent to Highlighter` : (j.auto ? 'auto-scout' : ''); }
-  else if (j.kind === 'source') { title = j.title; meta = `${esc(j.creator || '')} · ${fmtT(j.duration)} · ${esc(j.why || '')}${j.clips != null ? ` · ${j.clips} clip(s)` : ''}`; }
-  else { title = j.title; meta = `Clip ${j.clip_no} · ${fmtT(j.start)}–${fmtT(j.end)} (${Math.round(j.end - j.start)}s)` + (j.reasons?.length ? ' · ' + esc(j.reasons.join(', ')) : ''); }
+  if (j.kind === 'scout') { title = 'Scout: ' + j.source; meta = j.found != null ? `${j.found} video(s) sent to ${j.sent_to === 'splitter' ? 'Splitter' : 'Highlighter'}` : (j.auto ? 'auto-scout' : ''); }
+  else if (j.kind === 'source') { title = j.title; meta = `${esc(j.creator || '')} · ${fmtT(j.duration)} · ${esc(j.why || '')}${j.clips != null ? ` · ${j.clips} ${j.mode === 'parts' ? 'part' : 'clip'}(s)` : ''}`; }
+  else { title = j.title; meta = `${clipName(j)} · ${fmtT(j.start)}–${fmtT(j.end)} (${Math.round(j.end - j.start)}s)` + (j.reasons?.length ? ' · ' + esc(j.reasons.join(', ')) : ''); }
   const spark = opts.spark && j.curve ? sparkSvg(j) : '';
   const bar = j.status === 'working' && j.progress ? `<div class="bar"><i style="width:${j.progress}%"></i></div>` : '';
   const log = (j.log || []).slice(-8).reverse().map(([ts, a, t]) => `<div><b>${esc(AGENTS[a]?.name || a)}</b>: ${esc(t)}</div>`).join('');
@@ -863,7 +897,9 @@ function jobCard(j, opts = {}) {
 function sparkSvg(j) {
   const n = j.curve.length, pts = j.curve.map((v, i) => `${(i / (n - 1) * 300).toFixed(1)},${(32 - v * 30).toFixed(1)}`).join(' ');
   const clips = jobsOf().filter(c => c.parent === j.id && c.kind === 'clip');
-  const rects = clips.map(c => `<rect x="${c.start / j.duration * 300}" y="0" width="${Math.max(2, (c.end - c.start) / j.duration * 300)}" height="34" fill="#f0643f33"/>`).join('');
+  const dur = j.duration || Math.max(1, ...clips.map(c => c.end));
+  // highlights: orange bands; parts: alternating purple blocks covering the whole video
+  const rects = clips.map(c => `<rect x="${c.start / dur * 300}" y="0" width="${Math.max(2, (c.end - c.start) / dur * 300 - (c.part_of ? 1 : 0))}" height="34" fill="${c.part_of ? (c.clip_no % 2 ? '#8a63d244' : '#8a63d222') : '#f0643f33'}"/>`).join('');
   return `<svg class="spark" viewBox="0 0 300 34" preserveAspectRatio="none">${rects}<polyline points="${pts}" fill="none" stroke="#e8a028" stroke-width="1.5"/></svg>`;
 }
 
@@ -893,7 +929,7 @@ function approvalCard(j, o) {
   const waiting = Object.values(plats).some(s => s.state === 'waiting');
   return `<div class="job approve" data-id="${esc(j.id)}">
     ${j.file ? `<video src="/media/${esc(j.id)}?t=${TOKEN}" controls preload="metadata" playsinline></video>` : ''}
-    <div class="t" style="margin-top:8px">Clip ${j.clip_no} · ${esc(j.title)}</div>
+    <div class="t" style="margin-top:8px">${clipName(j)} · ${esc(j.title)}</div>
     <div class="m">${fmtT(j.start)}–${fmtT(j.end)} · ${Math.round(j.end - j.start)}s · hook “${esc(j.hook || '')}”</div>
     ${plats.tt ? `<label>TikTok caption<textarea data-field="caption_tt" rows="3" ${waiting ? '' : 'readonly'}>${esc(j.caption_tt || '')}</textarea></label>` : ''}
     ${plats.yt ? `<label>YouTube title<input type="text" data-field="yt_title" value="${esc(j.yt_title || '')}" ${waiting ? '' : 'readonly'}></label>
@@ -945,10 +981,19 @@ function panelHtml() {
       <div class="hint">Picking: <b>${o.settings.scout_pick === 'top' ? 'uploads beating the usual views' : 'latest uploads first'}</b> (change in Settings).</div>
       <div class="section">Requests</div>${list.map(j => jobCard(j)).join('') || '<div class="empty">No requests yet.</div>'}`];
   }
+  const sendBtn = (j, to, txt) => !['queued', 'working'].includes(j.status) ? `<button class="small ghost" data-act="send" data-to="${to}">${txt}</button>` : '';
   if (k === 'highlighter') {
-    const list = by(j => j.kind === 'source');
+    const list = by(j => j.kind === 'source' && !isPartsSrc(j));
     return [head, `<div class="hint">I read YouTube's “Most replayed” graph, timestamps people mention in comments, and audio spikes, then keep the strongest moments (orange bands).</div>
-      <div class="section">Source videos</div>${list.map(j => jobCard(j, { spark: true })).join('') || '<div class="empty">Waiting for Scout.</div>'}`];
+      ${o.settings.mode === 'parts' ? '<div class="hint">This office is in <b>parts</b> mode: Scout sends videos to the Splitter. Change in Settings.</div>' : ''}
+      <div class="section">Source videos</div>${list.map(j => jobCard(j, { spark: true, extra: sendBtn(j, 'split', 'Post whole video in parts') })).join('') || '<div class="empty">Waiting for Scout.</div>'}`];
+  }
+  if (k === 'splitter') {
+    const list = by(j => j.kind === 'source' && isPartsSrc(j));
+    const pl = o.settings.part_len || 600;
+    return [head, `<div class="hint">I post the <b>whole video</b>, in order, as parts of up to <b>${fmtT(pl)}</b> each. I cut at pauses in speech so no part stops mid-sentence, and each part gets a “Part 2 of 5” tag on screen and in the caption.</div>
+      <div class="hint">${o.settings.mode === 'parts' ? 'Scout sends every new video to me.' : 'This office is in <b>highlights</b> mode. Switch Mode to “Full episodes in parts” in Settings, or send one video here from the Highlighter.'} Part length: change in Settings.</div>
+      <div class="section">Episodes</div>${list.map(j => jobCard(j, { spark: true, extra: sendBtn(j, 'highlights', 'Find highlights instead') })).join('') || '<div class="empty">No episodes yet.</div>'}`];
   }
   if (k === 'editor') {
     const list = by(j => j.kind === 'clip' && (j.stage === 'edit' || j.file)).slice(0, 30);
@@ -960,7 +1005,7 @@ function panelHtml() {
     const list = by(j => j.kind === 'clip' && (j.stage === 'caption' || j.caption_tt)).slice(0, 30);
     const b = o.boss || {};
     return [head, `<div class="hint">Core tags: ${esc(o.hashtags || '(none set)')}. ${b.top_tags?.length ? 'Boss says these work: ' + esc(b.top_tags.join(' ')) + '. ' : ''}${b.hook_rank?.length ? 'Best hook style: “' + esc(b.hook_rank[0]) + '”.' : ''}</div>
-      <div class="section">Captions</div>${list.map(j => `<div class="job" data-id="${esc(j.id)}"><div class="t">Clip ${j.clip_no} · ${esc(j.title)}</div>${j.caption_tt ? `<div class="m" style="color:var(--ink);margin-top:6px">${esc(j.caption_tt)}</div>` : ''}${j.yt_title ? `<div class="m">YT: ${esc(j.yt_title)}</div>` : ''}<div style="margin-top:6px">${stageChip(j)}</div></div>`).join('') || '<div class="empty">Waiting for the Editor.</div>'}`];
+      <div class="section">Captions</div>${list.map(j => `<div class="job" data-id="${esc(j.id)}"><div class="t">${clipName(j)} · ${esc(j.title)}</div>${j.caption_tt ? `<div class="m" style="color:var(--ink);margin-top:6px">${esc(j.caption_tt)}</div>` : ''}${j.yt_title ? `<div class="m">YT: ${esc(j.yt_title)}</div>` : ''}<div style="margin-top:6px">${stageChip(j)}</div></div>`).join('') || '<div class="empty">Waiting for the Editor.</div>'}`];
   }
   if (k === 'uploader') {
     const waiting = by(j => j.stage === 'upload' && j.status === 'waiting');
@@ -1027,6 +1072,7 @@ document.addEventListener('click', e => {
   if (a === 'bossrefresh') return act(async () => { await api('/api/boss/refresh', { office: cur }); toast('Boss is reading your latest numbers…'); refresh(); });
   if (a === 'retry') return act(async () => { await api('/api/job', { id, action: 'retry' }); refresh(); });
   if (a === 'delete') { if (confirm('Remove this from the office? (Video files on disk are kept.)')) act(async () => { await api('/api/job', { id, action: 'delete' }); refresh(); }); return; }
+  if (a === 'send') return act(async () => { await api('/api/job', { id, action: btn.dataset.to }); toast(btn.dataset.to === 'split' ? 'Sent to the Splitter.' : 'Sent to the Highlighter.'); refresh(); });
   if (a === 'rerender') return act(async () => { await api('/api/job', { id, action: 'rerender' }); toast('Sent back to the Editor.'); refresh(); });
   if (a === 'reveal') return act(() => api('/api/reveal', { id }));
   if (a === 'studio') return act(() => api('/api/studio', { id, platform: p }));
@@ -1070,7 +1116,7 @@ function openForm(o) {
   editing = o;
   $('#formTitle').textContent = o ? `${o.name} settings` : 'New office';
   $('#deleteOffice').hidden = !o;
-  const s = o?.settings || { scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 15, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
+  const s = o?.settings || { mode: 'highlights', part_len: 600, scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 15, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
   form.framing.innerHTML = (S?.framings || ['Blurred background']).map(f => `<option>${esc(f)}</option>`).join('');
   form.name.value = o?.name || ''; form.color.value = o?.color || '#ff6b4a';
   form.tiktok.value = o?.tiktok || ''; form.youtube.value = o?.youtube || '';
@@ -1079,6 +1125,9 @@ function openForm(o) {
   for (const k of ['videos_per_scout', 'clips_per_video', 'min_len', 'max_len', 'auto_scout_hours']) form[k].value = s[k];
   form.framing.value = s.framing;
   form.scout_pick.value = s.scout_pick || 'latest';
+  form.mode.value = s.mode || 'highlights';
+  form.part_len.value = String(s.part_len || 600);
+  if (!form.part_len.value) form.part_len.value = '600';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
   $('#modal').hidden = false; form.name.focus();
 }
@@ -1096,6 +1145,8 @@ form.addEventListener('submit', e => {
   for (const k of ['videos_per_scout', 'clips_per_video', 'min_len', 'max_len', 'auto_scout_hours']) settings[k] = Number(form[k].value);
   settings.framing = form.framing.value;
   settings.scout_pick = form.scout_pick.value;
+  settings.mode = form.mode.value;
+  settings.part_len = Number(form.part_len.value);
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
   act(async () => {
     const r = await api('/api/office/save', {
