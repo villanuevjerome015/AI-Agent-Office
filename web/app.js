@@ -1130,8 +1130,20 @@ function openForm(o) {
   form.part_len.value = String(s.part_len || 600);
   if (!form.part_len.value) form.part_len.value = '600';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
+  const app = S?.app || { parallel: 2, gpu: true };
+  form.parallel.value = String(app.parallel || 2);
+  form.gpu.checked = app.gpu !== false;
+  showEncoder();
   $('#modal').hidden = false; form.name.focus();
 }
+function showEncoder() {
+  const el = $('#encoderInfo'); el.textContent = 'Renders on: checking…';
+  api('/api/encoder').then(r => el.textContent = `Renders on: ${r.encoder}`).catch(() => el.textContent = '');
+}
+form.gpu.onchange = () => act(async () => {
+  const r = await api('/api/app/save', { gpu: form.gpu.checked });
+  $('#encoderInfo').textContent = `Renders on: ${r.encoder}`;
+});
 $('#cancelForm').onclick = () => $('#modal').hidden = true;
 $('#settingsBtn').onclick = () => openForm(office());
 $('#newOffice').onclick = () => openForm(null);
@@ -1150,6 +1162,7 @@ form.addEventListener('submit', e => {
   settings.part_len = Number(form.part_len.value);
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
   act(async () => {
+    await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
     const r = await api('/api/office/save', {
       id: editing?.id, name: form.name.value, color: form.color.value, tiktok: form.tiktok.value, youtube: form.youtube.value,
       niche: form.niche.value, hashtags: form.hashtags.value, sources: form.sources.value, notes: form.notes.value, settings,

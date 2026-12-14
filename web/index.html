@@ -74,6 +74,16 @@
       </div>
     </fieldset>
     <label>Notes / rules for this office<textarea name="notes" rows="2"></textarea></label>
+    <fieldset>
+      <legend>This PC <small>(all offices)</small></legend>
+      <div class="grid3">
+        <label>Videos processed at once<select name="parallel"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8</option></select></label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" name="gpu"> Use graphics card for rendering</label>
+        <span id="encoderInfo"></span>
+      </div>
+    </fieldset>
     <div class="form-actions">
       <button type="button" id="deleteOffice" class="danger ghost">Delete office</button>
       <div class="spacer"></div>

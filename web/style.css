@@ -252,3 +252,4 @@ body.bossmode #command { display: none; }
 #chatLog .ca .why { margin-top: 6px; font-size: 11px; color: var(--muted); }
 #chatForm { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
 #chatForm input { flex: 1; }
+#encoderInfo { opacity: .7; font-size: .9em; margin-left: auto; }
