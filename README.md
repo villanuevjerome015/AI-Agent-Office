@@ -14,6 +14,16 @@ A 3D AI-agent office for clipping YouTube videos into TikTok / YouTube Shorts.
 
 No AI service or API key is used. Every decision is rule-based, and the Boss's numbers feed back into the team.
 
+## The office
+
+Each agent has its own glass-walled room off a central corridor, plus a lounge, the Boss's office and a Pipeline room with the live job board.
+
+- **Agents walk.** When work arrives, an agent walks from the lounge to its desk and types; a few seconds after its queue empties it goes back to the lounge. The Uploader stands and waves when videos need your OK.
+- **Boss mode.** Press **B** (or the gold button in the panel) to walk the office yourself: **W A S D** to move, **Shift** to run, drag to look, scroll to zoom. Stand at a desk and press **E** to open that agent's terminal: its live work log, current task, queue and failures. **Esc** closes the terminal, then leaves Boss mode. Every agent panel also has a **Terminal** button.
+- **Day and night.** *Auto* follows your PC clock (sun up 6 AM to 6 PM), or pin it to *Day* or *Night*. After dark the desk lamps come on.
+
+Layout ideas (rooms per agent, Boss mode, agent terminals) are inspired by [GENERAL009/Agent-Office](https://github.com/GENERAL009/Agent-Office) (MIT). The 3D engine is [three.js](https://threejs.org) (MIT), bundled in `web/vendor/three` so the office works offline.
+
 ## Run it
 
 Double-click **`Clip Office.pyw`** (or the desktop shortcut). A small "Clip Office is running" window appears and the office opens in an app window at <http://127.0.0.1:8765/>. Close the small window to stop the agents.

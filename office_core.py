@@ -458,6 +458,11 @@ def run_captioner(store: Store, office: dict, job: dict):
     store.set_rt(office["id"], "captioner", task=f"Writing caption for clip {job['clip_no']}", progress=50)
     boss = office["boss"]
     t = sentence_case(tidy_title(job["title"], 70))
+    # Several clips from one video: number them so every caption is unique (TikTok
+    # dislikes duplicates, and the Boss matches posts by caption text).
+    siblings = [j for j in store.jobs(office["id"]) if j.get("kind") == "clip" and j.get("parent") == job.get("parent")]
+    if len(siblings) > 1 and job.get("clip_no"):
+        t = f"{t} (Part {job['clip_no']})"
     hid, tpl = pick_hook(office, job)
     hook = tpl.format(t=t)
     core = re.findall(r"#\w+", office.get("hashtags", "")) or \
@@ -619,14 +624,31 @@ def boss_refresh(store: Store, office: dict):
 
 def match_posts(store: Store, office: dict):
     """Link our handed-off videos to the real posts by caption text, and copy their views."""
-    for j in store.jobs(office["id"]):
+    claimed: set[tuple[str, str]] = set()
+    jobs = store.jobs(office["id"])
+    for j in jobs:                      # posts already linked to a clip stay with that clip
         for plat, p in (j.get("platforms") or {}).items():
+            if p.get("state") == "posted" and p.get("link"):
+                for post in office["boss"]["posts"].get(plat, []):
+                    if post["id"] and str(post["id"]) in p["link"]:
+                        claimed.add((plat, str(post["id"])))
+    for j in jobs:
+        for plat, p in (j.get("platforms") or {}).items():
+            if p.get("state") in ("waiting", "skipped", None):
+                continue                # never uploaded: can't be one of the live posts
             cap = j.get("caption_tt") if plat == "tt" else j.get("yt_title")
-            key = norm(cap)[:30]
+            key = norm(re.sub(r"#\w+", " ", cap or ""))
+            part = re.search(r"\(Part (\d+)\)", cap or "")
             if not key:
                 continue
             for post in office["boss"]["posts"].get(plat, []):
-                if key in norm(post["title"]) or (p.get("link") and post["id"] in p["link"]):
+                pid, ptxt = str(post["id"]), norm(post["title"])
+                own = bool(p.get("link")) and pid in p["link"]
+                if not own and (plat, pid) in claimed:
+                    continue
+                text_ok = key[:30] in ptxt and (not part or f"part{part.group(1)}" in ptxt)
+                if own or text_ok:
+                    claimed.add((plat, pid))
                     if p["state"] != "posted":
                         p["state"] = "posted"
                         p["posted_at"] = now()

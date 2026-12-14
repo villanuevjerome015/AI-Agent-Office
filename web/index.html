@@ -7,8 +7,8 @@
 <link rel="stylesheet" href="/static/style.css">
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  "three":"/static/vendor/three/three.module.js",
+  "three/addons/":"/static/vendor/three/addons/"
 }}
 </script>
 <script>window.OFFICE_TOKEN = "{{TOKEN}}";</script>
@@ -77,6 +77,21 @@
       <button type="submit" class="primary">Save</button>
     </div>
   </form>
+</div>
+
+<div id="terminal" hidden>
+  <div id="termHead"><span class="dots"><i></i><i></i><i></i></span><b id="termTitle"></b><button id="termClose" title="Close (Esc)">✕</button></div>
+  <div id="termStatus"></div>
+  <div id="termBody"></div>
+</div>
+<div id="prompt" hidden></div>
+<div id="bosshud">
+  <b>Boss mode</b>
+  <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
+  <span><kbd>Shift</kbd> run</span>
+  <span>drag to look · scroll to zoom</span>
+  <span><kbd>E</kbd> monitor</span>
+  <button id="bossExit">Leave <kbd>Esc</kbd></button>
 </div>
 
 <div id="toasts"></div>
