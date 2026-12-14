@@ -966,7 +966,7 @@ function panelHtml() {
     const waiting = by(j => j.stage === 'upload' && j.status === 'waiting');
     const pending = by(j => j.stage === 'live' && Object.values(j.platforms || {}).some(p => ['handed_off', 'scheduled'].includes(p.state)));
     const posted = by(j => j.stage === 'live' && !pending.includes(j)).slice(0, 10);
-    return [head, `<div class="hint"><b>Post now</b> copies the caption, opens ${esc(o.name)}'s own Studio login, and shows the video file to drag in. <b>Schedule</b> does the same and tells you the time to set in Studio's scheduler.</div>
+    return [head, `${loginBox(o)}<div class="hint"><b>Post now</b> copies the caption, opens ${esc(o.name)}'s own browser window on Studio, and shows the video file to drag in. <b>Schedule</b> does the same and tells you the time to set in Studio's scheduler.</div>
       <div class="section">Ready for you (${waiting.length})</div>${waiting.map(j => approvalCard(j, o)).join('') || '<div class="empty">Nothing waiting.</div>'}
       ${pending.length ? `<div class="section">Handed off, confirm when live</div>${pending.map(j => approvalCard(j, o)).join('')}` : ''}
       ${posted.length ? `<div class="section">Done</div>${posted.map(j => approvalCard(j, o)).join('')}` : ''}`];
@@ -983,6 +983,20 @@ function panelHtml() {
       ${posts.length ? `<div class="section">Top posts</div><table class="posts">${posts.map(p => `<tr><td>${p.plat}</td><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.title || '').slice(0, 60))}</a></td><td>${fmtN(p.views)}</td></tr>`).join('')}</table>` : ''}`];
   }
   return ['', ''];
+}
+
+// each office has its own browser window that stays logged in; show whether it is
+function loginBox(o) {
+  const st = (S.logins || {})[o.id] || {};
+  const rows = [['tt', 'TikTok', o.tiktok], ['yt', 'YouTube', o.youtube]].filter(r => r[2]);
+  if (!rows.length) return '';
+  return `<div class="section">Accounts</div><div class="logins">${rows.map(([p, label, h]) => {
+    const v = st[p];
+    const [cls, txt] = v === true ? ['ok', 'Logged in'] : v === false ? ['no', 'Not logged in'] : ['wait', 'Window open, close it to check'];
+    return `<div class="login-row"><span class="dot ${cls}"></span><span class="who">${label} <b>@${esc(String(h).replace(/^@/, ''))}</b></span><span class="state ${cls}">${txt}</span>
+      <button class="${v === false ? 'primary' : 'ghost'} small" data-act="login" data-p="${p}">${v === true ? 'Open' : 'Log in'}</button></div>`;
+  }).join('')}</div>
+  <div class="hint">Log in once per office. ${esc(o.name)}'s window remembers it, even after you restart Clip Office or your PC.</div>`;
 }
 
 function renderPanel(force = false) {
@@ -1016,17 +1030,19 @@ document.addEventListener('click', e => {
   if (a === 'rerender') return act(async () => { await api('/api/job', { id, action: 'rerender' }); toast('Sent back to the Editor.'); refresh(); });
   if (a === 'reveal') return act(() => api('/api/reveal', { id }));
   if (a === 'studio') return act(() => api('/api/studio', { id, platform: p }));
+  if (a === 'login') return act(async () => { await api('/api/login', { office: cur, platform: p }); toast(`Log in inside ${S.offices.find(x => x.id === cur)?.name || 'the office'}'s window. You only need to do this once.`); });
   if (a === 'copy') return copyCaption(job, p).then(() => toast('Caption copied.'));
   if (a === 'schedtoggle') { const s = card.querySelector(`[data-sched="${p}"]`); s.hidden = !s.hidden; return; }
   if (a === 'skip') return act(async () => { await api('/api/upload', { id, platform: p, mode: 'skip' }); refresh(); });
   if (a === 'now' || a === 'schedule') return act(async () => {
     await saveFields(card);
     const when = a === 'schedule' ? card.querySelector(`[data-sched="${p}"] input`).value : '';
+    const first = ((S.logins || {})[cur] || {})[p] === false ? 'First time: log in once in the window that opens (it stays logged in). ' : '';
     await api('/api/upload', { id, platform: p, mode: a, when });
     const fresh = await api('/api/state'); S = fresh;
     await copyCaption(S.jobs.find(j => j.id === id), p);
-    toast(a === 'now' ? 'Caption copied. Studio and the video folder are open: drag the video in, paste, Post.'
-      : `Caption copied. In Studio, turn on Schedule and set ${when.replace('T', ' ')}.`);
+    toast(first + (a === 'now' ? 'Caption copied. Studio and the video folder are open: drag the video in, paste, Post.'
+      : `Caption copied. In Studio, turn on Schedule and set ${when.replace('T', ' ')}.`));
     update();
   });
   if (a === 'posted') return act(async () => { const link = card.querySelector(`[data-link="${p}"]`)?.value || ''; await api('/api/posted', { id, platform: p, link }); toast('Nice. The Boss will track it.'); refresh(); });

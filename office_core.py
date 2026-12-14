@@ -498,6 +498,15 @@ STUDIO_UPLOAD = {"tt": "https://www.tiktok.com/tiktokstudio/upload",
 PLATFORM = {"tt": "TikTok", "yt": "YouTube Shorts"}
 
 
+LOGIN_URL = {"tt": "https://www.tiktok.com/login?redirect_url=" +
+                   "https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fupload",
+             "yt": "https://accounts.google.com/ServiceLogin?service=youtube" +
+                   "&continue=https%3A%2F%2Fstudio.youtube.com"}
+# cookies that only exist while an account is signed in: (domain, cookie names)
+LOGIN_COOKIES = {"tt": ("tiktok.com", ("sessionid", "sessionid_ss", "sid_tt")),
+                 "yt": ("youtube.com", ("LOGIN_INFO", "__Secure-3PSID", "SID"))}
+
+
 def browser_executable() -> str | None:
     for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         base = os.getenv(env)
@@ -511,24 +520,99 @@ def browser_executable() -> str | None:
 
 
 def profile_dir(office: dict) -> Path:
-    """One browser profile per office, so each stays logged in to its own account.
-    Reuses Jarvis Agent Office's profile for imported offices (same login)."""
-    jarvis = JARVIS_DIR / "Browser Profiles" / hashlib.sha256(office["id"].encode()).hexdigest()[:24]
-    if jarvis.exists():
-        return jarvis
-    p = DATA_DIR / "profiles" / office["id"]
+    """One browser profile per office, owned by Clip Office, so each office stays
+    logged in to its own account. (Jarvis's profiles aren't reused: a profile made by a
+    different browser can't read its saved login, which logged you out every time.)"""
+    p = DATA_DIR / "profiles" / re.sub(r"[^A-Za-z0-9._-]", "_", office["id"])
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
-def open_studio(office: dict, platform: str):
-    url = STUDIO_UPLOAD[platform]
+def profile_browser(prof: Path) -> str | None:
+    """Always open a profile with the browser that created it: Chrome can't decrypt
+    Edge's saved logins and vice versa."""
+    pin = prof / "clipoffice-browser.txt"
+    try:
+        exe = pin.read_text("utf-8").strip()
+        if exe and os.path.isfile(exe):
+            return exe
+    except OSError:
+        pass
     exe = browser_executable()
     if exe:
-        subprocess.Popen([exe, f"--user-data-dir={profile_dir(office)}", "--no-first-run",
-                          "--no-default-browser-check", url])
+        try:
+            pin.write_text(exe, "utf-8")
+        except OSError:
+            pass
+    return exe
+
+
+def open_in_profile(office: dict, url: str):
+    prof = profile_dir(office)
+    exe = profile_browser(prof)
+    if exe:
+        subprocess.Popen([exe, f"--user-data-dir={prof}", "--profile-directory=Default",
+                          "--no-first-run", "--no-default-browser-check", url])
     else:
         os.startfile(url)  # type: ignore[attr-defined]
+
+
+def open_studio(office: dict, platform: str):
+    open_in_profile(office, STUDIO_UPLOAD[platform])
+
+
+def open_login(office: dict, platform: str):
+    if platform not in LOGIN_URL:
+        raise ValueError("Unknown platform.")
+    _login_cache.pop(office["id"], None)
+    open_in_profile(office, LOGIN_URL[platform])
+
+
+_login_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _cookie_login(prof: Path, platform: str) -> bool | None:
+    """True/False from the profile's cookie list (names and expiry only, values are never
+    read). None when it can't be read, e.g. the office's browser window is open."""
+    import sqlite3
+    db = next((f for f in (prof / "Default" / "Network" / "Cookies", prof / "Default" / "Cookies")
+               if f.is_file()), None)
+    if db is None:
+        return False
+    domain, names = LOGIN_COOKIES[platform]
+    with tempfile.TemporaryDirectory(prefix="clipoffice_") as tmp:
+        copy = Path(tmp) / "c.db"
+        try:
+            shutil.copyfile(db, copy)
+        except OSError:
+            return None
+        try:
+            con = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+            try:
+                rows = con.execute(
+                    "SELECT expires_utc FROM cookies WHERE (host_key = ? OR host_key LIKE ?) AND name IN (%s)"
+                    % ",".join("?" * len(names)), (domain, "%." + domain, *names)).fetchall()
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return None
+    # Chrome time: microseconds since 1601-01-01; 0 = cookie lasts until the browser closes
+    now_us = (time.time() + 11644473600) * 1_000_000
+    return any(e == 0 or e > now_us for (e,) in rows)
+
+
+def login_status(office: dict) -> dict:
+    """{'tt': True|False|None, 'yt': ...} for the platforms this office uses (cached a few s)."""
+    hit = _login_cache.get(office["id"])
+    if hit and time.time() - hit[0] < 8:
+        return hit[1]
+    prof = DATA_DIR / "profiles" / re.sub(r"[^A-Za-z0-9._-]", "_", office["id"])
+    out = {}
+    for plat, field in (("tt", "tiktok"), ("yt", "youtube")):
+        if office.get(field):
+            out[plat] = _cookie_login(prof, plat) if prof.exists() else False
+    _login_cache[office["id"]] = (time.time(), out)
+    return out
 
 
 def reveal_file(path: str):

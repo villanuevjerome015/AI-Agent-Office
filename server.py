@@ -33,6 +33,7 @@ def api_state(_body):
     snap["suggested"] = {o["id"]: core.suggested_slot(o) for o in store.data["offices"]}
     snap["framings"] = list(core.engine.SHORT_FRAMING)
     snap["videos_root"] = str(core.VIDEOS_ROOT)
+    snap["logins"] = {o["id"]: core.login_status(o) for o in store.data["offices"]}
     return snap
 
 
@@ -179,6 +180,11 @@ def api_studio(body):
     return {}
 
 
+def api_login(body):
+    core.open_login(_office(body), str(body.get("platform", "tt")))
+    return {}
+
+
 def api_open_folder(body):
     o = _office(body)
     p = core.VIDEOS_ROOT / core.engine._safe(o["name"])
@@ -190,7 +196,8 @@ def api_open_folder(body):
 ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/office/delete": api_office_delete, "/api/scout": api_scout, "/api/job": api_job,
           "/api/upload": api_upload, "/api/posted": api_posted, "/api/boss/refresh": api_boss,
-          "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder}
+          "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
+          "/api/login": api_login}
 
 
 # --------------------------------------------------------------------------- HTTP
