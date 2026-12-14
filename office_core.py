@@ -47,7 +47,7 @@ COLORS = ["#5cc8a8", "#f28b70", "#7c9cf5", "#f2c14e", "#b48cf2", "#4fb3d9"]
 DEFAULT_SETTINGS = {
     "videos_per_scout": 2,      # source videos Scout sends on per request
     "clips_per_video": 3,       # highlights kept per source video
-    "min_len": 30,
+    "min_len": 15,
     "max_len": 60,
     "framing": "Blurred background",
     "captions": True,           # burned-in word-by-word subtitles
