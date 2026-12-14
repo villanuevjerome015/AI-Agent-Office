@@ -1054,7 +1054,7 @@ function openForm(o) {
   editing = o;
   $('#formTitle').textContent = o ? `${o.name} settings` : 'New office';
   $('#deleteOffice').hidden = !o;
-  const s = o?.settings || { scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 30, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
+  const s = o?.settings || { scout_pick: 'latest', videos_per_scout: 2, clips_per_video: 3, min_len: 15, max_len: 60, framing: 'Blurred background', captions: true, headline: true, watermark: true, auto_scout_hours: 0 };
   form.framing.innerHTML = (S?.framings || ['Blurred background']).map(f => `<option>${esc(f)}</option>`).join('');
   form.name.value = o?.name || ''; form.color.value = o?.color || '#ff6b4a';
   form.tiktok.value = o?.tiktok || ''; form.youtube.value = o?.youtube || '';
