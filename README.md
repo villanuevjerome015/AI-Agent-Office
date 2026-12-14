@@ -48,3 +48,16 @@ Needs: Windows, Python 3.12, `yt-dlp` and `ffmpeg` (winget), Chrome or Edge, and
 
 Every work room has two desks. An agent added to `AGENTS` in `web/app.js` takes a free desk in its
 `room` (or the first free desk anywhere); unused desks show "Free desk" on screen.
+
+### Ask the office (chatbot)
+
+Click **💬 Ask** to ask about the work: "Did you get all the timestamps in the GTA video?",
+"Why did clip 2 fail?", "What's ready to post?". It only reads the office's data; it never changes anything.
+
+- **Built-in helper** (free, offline): answers the common questions with fixed rules.
+- **Claude** (understands any question): install the SDK once with `pip install anthropic`
+  (needs Python 3.10+), then sign in with `ant auth login` (Claude Console account) or paste an
+  API key from console.anthropic.com with the **Claude key** button. The key is saved only in
+  `data/claude_key.txt` on this PC. Each question is a small paid API call (roughly a few cents
+  with Claude Opus 5.5 at low effort). If Claude isn't set up or a call fails, the built-in
+  helper answers and says why.

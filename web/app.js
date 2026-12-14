@@ -848,6 +848,7 @@ function switchOffice(id) {
   prev = null; view = { kind: 'team' }; lastPanel = '';
   for (const st of Object.values(stations)) Object.assign(st, { at: null, want: null, end: null, path: [], busy: false, asking: false, idleSince: -99 });
   closeTerminal();
+  if (!$('#chat').hidden) renderChat();
   update();
 }
 $('#command').addEventListener('submit', e => {
@@ -1156,6 +1157,46 @@ form.addEventListener('submit', e => {
     $('#modal').hidden = true; toast(editing ? 'Saved.' : 'Office opened. Say hi to the team!');
     await refresh(); switchOffice(r.id);
   });
+});
+
+// ------------------------------------------------------------------ office chatbot
+// Answers questions about this office's work. Claude when set up, else the free built-in helper.
+const chatHist = {};                       // office id -> [{q, a, by}]
+function chatModeText() {
+  const c = S?.chat || {};
+  if (!c.sdk) return 'Built-in helper';
+  return c.key ? 'Claude' : 'Claude (if signed in) · else built-in';
+}
+function renderChat() {
+  const log = $('#chatLog'), h = chatHist[cur] || [];
+  $('#chatMode').textContent = chatModeText();
+  $('#chatKey').textContent = S?.chat?.key ? 'Claude key ✓' : 'Claude key';
+  log.innerHTML = h.length ? h.map(m => `<div class="cq">${esc(m.q)}</div>` +
+    (m.a == null ? '<div class="ca typing">Thinking…</div>'
+      : `<div class="ca ${m.by === 'builtin' ? 'bi' : ''}">${esc(m.a)}${m.why ? `<div class="why">Built-in answer: ${esc(m.why)}.</div>` : ''}</div>`)).join('')
+    : `<div class="empty">Ask anything about ${esc(office()?.name || 'this office')}: “Did you get all the timestamps in the GTA video?”, “Why did clip 2 fail?”, “What's ready to post?”</div>`;
+  log.scrollTop = log.scrollHeight;
+}
+function toggleChat(on = $('#chat').hidden) { $('#chat').hidden = !on; if (on) { renderChat(); $('#chatInput').focus(); } }
+$('#chatBtn').onclick = () => toggleChat();
+$('#chatClose').onclick = () => toggleChat(false);
+$('#chatForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#chatInput').value.trim(); if (!q || !cur) return;
+  const oid = cur, h = (chatHist[oid] ||= []);
+  const history = h.filter(m => m.a != null).slice(-6).map(({ q, a }) => ({ q, a }));
+  const m = { q, a: null }; h.push(m); $('#chatInput').value = ''; renderChat();
+  try { const r = await api('/api/chat', { office: oid, question: q, history }); Object.assign(m, { a: r.answer, by: r.by, why: r.why }); }
+  catch (err) { Object.assign(m, { a: 'Sorry, that failed: ' + err.message, by: 'builtin' }); }
+  if (cur === oid) renderChat();
+});
+$('#chatKey').onclick = () => act(async () => {
+  const has = S?.chat?.key;
+  const k = prompt(has ? 'A Claude API key is saved on this PC. Paste a new key to replace it, or clear the box and press OK to remove it.'
+    : 'Paste your Anthropic API key (from console.anthropic.com → API keys). It is saved only on this PC, in Clip Office\'s data folder.', '');
+  if (k === null) return;
+  const st = await api('/api/chat/key', { key: k });
+  S.chat = st; renderChat(); toast(st.key ? 'Claude key saved.' : 'Claude key removed.');
 });
 
 // ------------------------------------------------------------------ main loop

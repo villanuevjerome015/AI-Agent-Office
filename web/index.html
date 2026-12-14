@@ -22,6 +22,7 @@
   <nav id="tabs"></nav>
   <button id="newOffice" class="ghost">+ New office</button>
   <div class="spacer"></div>
+  <button id="chatBtn" class="ghost" title="Ask the office a question">💬 Ask</button>
   <button id="folderBtn" class="ghost" title="Open this office's video folder">Videos</button>
   <button id="settingsBtn" class="ghost" title="Office settings">Settings</button>
 </header>
@@ -88,6 +89,11 @@
   <div id="termBody"></div>
 </div>
 <div id="prompt" hidden></div>
+<section id="chat" hidden>
+  <div id="chatHead"><b>Ask the office</b><span id="chatMode"></span><button id="chatKey" class="ghost small" title="Claude sign-in or API key">Claude key</button><button id="chatClose" title="Close">✕</button></div>
+  <div id="chatLog"></div>
+  <form id="chatForm" autocomplete="off"><input id="chatInput" placeholder="e.g. Did you get all the timestamps in the video?"><button type="submit" class="primary">Ask</button></form>
+</section>
 <div id="bosshud">
   <b>Boss mode</b>
   <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
