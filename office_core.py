@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -247,7 +248,9 @@ def parse_source(text: str) -> tuple[str, str]:
         return "channel", base + "/videos"
     if s.startswith("http"):
         raise ValueError("Scout only reads YouTube links, @handles, or search words.")
-    return "search", "ytsearchdate20:" + s     # newest matches first
+    # YouTube's own results page sorted by upload date, videos only (sp=CAISAhAB). yt-dlp
+    # dropped its "ytsearchdate" shortcut, so the search link is the reliable way to get newest first.
+    return "search", "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(s) + "&sp=CAISAhAB"
 
 
 # =========================================================================== text rules
@@ -337,7 +340,7 @@ def run_scout(store: Store, office: dict, job: dict):
                       "views": info.get("view_count") or 0, "duration": info.get("duration") or 0,
                       "why": "You picked this video."})
     else:
-        args = ["--flat-playlist", url] if kind == "search" else ["--flat-playlist", "--playlist-end", "15", url]
+        args = ["--flat-playlist", "--playlist-end", "20" if kind == "search" else "15", url]
         data = ytdlp_json(args, timeout=180)
         store.set_rt(oid, "scout", progress=60)
         creator_default = data.get("channel") or data.get("uploader") or ""
