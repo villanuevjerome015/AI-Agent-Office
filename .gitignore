@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# per-machine state, browser logins and rendered videos stay local
+data/
+*.mp4
+*.bak

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clip Office</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script>window.OFFICE_TOKEN = "{{TOKEN}}";</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="labels"></div>
+
+<header id="topbar">
+  <div class="brand"><span class="logo">▶</span> Clip Office</div>
+  <nav id="tabs"></nav>
+  <button id="newOffice" class="ghost">+ New office</button>
+  <div class="spacer"></div>
+  <button id="folderBtn" class="ghost" title="Open this office's video folder">Videos</button>
+  <button id="settingsBtn" class="ghost" title="Office settings">Settings</button>
+</header>
+
+<form id="command" autocomplete="off">
+  <div class="cmd-label">Tell <b>Scout</b> where to look</div>
+  <div class="cmd-row">
+    <input id="cmdInput" placeholder="@youtuber, a channel or video link, or search words">
+    <button type="submit" class="primary">Send Scout</button>
+  </div>
+  <div id="chips"></div>
+</form>
+
+<aside id="panel">
+  <div id="panelHead"></div>
+  <div id="panelBody"></div>
+</aside>
+
+<div id="modal" hidden>
+  <form id="officeForm" class="card" autocomplete="off">
+    <h2 id="formTitle">Office settings</h2>
+    <div class="grid2">
+      <label>Office name<input name="name" maxlength="40" required></label>
+      <label>Color<input name="color" type="color"></label>
+      <label>TikTok @handle<input name="tiktok" placeholder="@yourtiktok"></label>
+      <label>YouTube Shorts @handle<input name="youtube" placeholder="@yourchannel (optional)"></label>
+      <label>Niche<input name="niche" placeholder="e.g. Rob Run gameplay"></label>
+      <label>Core hashtags<input name="hashtags" placeholder="#robrun #tfue"></label>
+    </div>
+    <label>Saved YouTube sources <small>(one per line: @handles or links)</small>
+      <textarea name="sources" rows="3"></textarea></label>
+    <fieldset>
+      <legend>Team settings</legend>
+      <div class="grid3">
+        <label>Videos per scout<input name="videos_per_scout" type="number" min="1" max="10"></label>
+        <label>Clips per video<input name="clips_per_video" type="number" min="1" max="10"></label>
+        <label>Auto-scout every (hours, 0 = off)<input name="auto_scout_hours" type="number" min="0" max="168" step="1"></label>
+        <label>Min clip seconds<input name="min_len" type="number" min="5" max="600"></label>
+        <label>Max clip seconds<input name="max_len" type="number" min="10" max="600"></label>
+        <label>Framing<select name="framing"></select></label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" name="captions"> Burned-in subtitles</label>
+        <label><input type="checkbox" name="headline"> Headline above video</label>
+        <label><input type="checkbox" name="watermark"> @handle watermark</label>
+      </div>
+    </fieldset>
+    <label>Notes / rules for this office<textarea name="notes" rows="2"></textarea></label>
+    <div class="form-actions">
+      <button type="button" id="deleteOffice" class="danger ghost">Delete office</button>
+      <div class="spacer"></div>
+      <button type="button" id="cancelForm" class="ghost">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</div>
+
+<div id="toasts"></div>
+<div id="loading">Setting up the office…</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
