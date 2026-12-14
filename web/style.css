@@ -220,3 +220,14 @@ body.bossmode #command { display: none; }
 }
 .agent-label.lounging .bubble { display: none; }
 .agent-label[hidden] { display: none; }
+
+/* uploader: per-office login */
+.logins { display: flex; flex-direction: column; gap: 6px; }
+.login-row { display: flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.login-row .who { flex: 1; }
+.login-row .state { font-size: 12px; color: var(--muted); }
+.login-row .state.ok { color: var(--good); }
+.login-row .state.no { color: var(--warn); }
+.login-row .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.login-row .dot.ok { background: var(--good); }
+.login-row .dot.no { background: var(--warn); }
