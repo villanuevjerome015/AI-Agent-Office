@@ -508,7 +508,7 @@ function stageChip(j) {
   return `<span class="stage">Done</span>`;
 }
 function jobCard(j, opts = {}) {
-  const thumb = j.video_id ? `<img class="thumb" src="https://i.ytimg.com/vi/${esc(j.video_id)}/mqdefault.jpg" alt="">` : '';
+  const thumb = j.video_id ? `<div class="thumb" style="background-image:url('https://i.ytimg.com/vi/${esc(j.video_id)}/mqdefault.jpg')"></div>` : '';
   let title, meta;
   if (j.kind === 'scout') { title = 'Scout: ' + j.source; meta = j.found != null ? `${j.found} video(s) sent to Highlighter` : (j.auto ? 'auto-scout' : ''); }
   else if (j.kind === 'source') { title = j.title; meta = `${esc(j.creator || '')} · ${fmtT(j.duration)} · ${esc(j.why || '')}${j.clips != null ? ` · ${j.clips} clip(s)` : ''}`; }
