@@ -286,3 +286,6 @@ a.short small { opacity: .65; font-size: 11px; }
 .tag i { font-style: normal; font-size: 10px; opacity: .85; }
 .srcrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; }
 .srcrow small { opacity: .65; }
+.trashbtn { width: 100%; margin-top: 8px; text-align: left; }
+.trashrow { margin-top: 8px; align-items: end; }
+button.primary.danger { background: var(--bad); color: #fff; }

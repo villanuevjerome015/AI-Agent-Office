@@ -467,6 +467,33 @@ for (const [room, f, x, z] of window.__freeDesks) {
   const d = desk(null, x, z, f);
   drawScreen({ screen: d.screen, a: { name: 'Free desk' } }, ['Ready for a new agent'], '#6b7280');
 }
+// the trash can by the Uploader: posted videos go here, then get deleted to free space
+const BIN = { g: new THREE.Group(), balls: [], pos: new THREE.Vector3(4.0, 0, 9.35), n: -1 };
+{
+  const g = BIN.g; g.position.copy(BIN.pos); scene.add(g);
+  const can = mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.95, 22, 1, true), '#9aa8b8', 0, 0.475, 0, g);
+  can.material = M('#9aa8b8', { side: THREE.DoubleSide, metalness: .3, roughness: .5 });
+  mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 22), '#55606c', 0, 0.02, 0, g);
+  mesh(new THREE.TorusGeometry(0.42, 0.03, 8, 26), '#8d9aa8', 0, 0.95, 0, g).rotation.x = Math.PI / 2;
+  for (let i = 0; i < 8; i++) {
+    const b = mesh(new THREE.IcosahedronGeometry(0.13, 0), i % 3 ? '#f4efe6' : '#dfe8f2', Math.cos(i * 2.4) * 0.17 * (i % 4 ? 1 : 0.3), 0.2 + Math.floor(i / 3) * 0.2, Math.sin(i * 2.4) * 0.17 * (i % 4 ? 1 : 0.3), g);
+    b.rotation.set(i, i * 2, i * 3); b.visible = false; BIN.balls.push(b);
+  }
+  g.traverse(m => { if (m.isMesh) { m.userData.trash = true; clickables.push(m); } });
+  solidBox(4.0, 9.35, 0.9, 0.9);
+  BIN.label = document.createElement('div'); BIN.label.className = 'agent-label bin-label';
+  BIN.label.innerHTML = '<div class="name" style="background:#6f7d8c"><span class="nm">Trash</span><span class="count" hidden></span></div>';
+  BIN.label.addEventListener('click', () => openTrash());
+  $('#labels').append(BIN.label);
+}
+function updateBin() {
+  const res = isRes(), t = S?.trash?.[cur] || { count: 0 };
+  BIN.g.visible = !res; BIN.label.style.display = res ? 'none' : '';
+  const n = Math.min(t.count, 8);
+  if (n !== BIN.n) { BIN.n = n; BIN.balls.forEach((b, i) => b.visible = i < n); }
+  const c = BIN.label.querySelector('.count'); c.hidden = !t.count; c.textContent = t.count;
+  BIN.label.title = t.count ? `${t.count} video(s), ${t.size}` : 'Empty';
+}
 
 // the uploader's parcel stack
 for (let i = 0; i < 3; i++) box(0.8, 0.5, 0.6, i === 1 ? '#bba58c' : '#c8b6a0', 6.9, 0.25 + i * 0.5, 9.2, scene, 0.03);
@@ -522,8 +549,8 @@ canvas.addEventListener('pointerup', e => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(mouse, activeCam);
-  const hit = ray.intersectObjects(clickables, false).find(h => h.object.visible && h.object.userData.agent && !stations[h.object.userData.agent]?.hidden);
-  if (hit) openAgent(hit.object.userData.agent);
+  const hit = ray.intersectObjects(clickables, false).find(h => h.object.visible && (h.object.userData.trash ? BIN.g.visible : h.object.userData.agent && !stations[h.object.userData.agent]?.hidden));
+  if (hit) hit.object.userData.trash ? openTrash() : openAgent(hit.object.userData.agent);
 });
 canvas.addEventListener('pointermove', e => {
   if (B.on && B.drag) {
@@ -887,6 +914,7 @@ function frame() {
     st.label.classList.toggle('lounging', st.at === 'lounge' || st.want === 'lounge');
     if (!(B.on && st.key === 'boss')) placeLabel(st.label, st.pos, st.mode === 'sit' ? 2.75 : 3.15);
   }
+  placeLabel(BIN.label, BIN.pos, 1.5);
   unstackLabels(Object.values(stations).filter(st => st.label.classList.contains('lounging')).map(st => st.label));
   for (let i = flights.length - 1; i >= 0; i--) {
     const f = flights[i]; f.t += dt / f.dur;
@@ -996,6 +1024,7 @@ $('#command').addEventListener('submit', e => {
 let lastPanel = '';
 function openAgent(key) { view = { kind: 'agent', agent: key }; lastPanel = ''; renderPanel(true); }
 function openTeam() { view = { kind: 'team' }; lastPanel = ''; renderPanel(true); }
+function openTrash() { if (isRes()) return; view = { kind: 'trash' }; lastPanel = ''; renderPanel(true); }
 
 function stageChip(j) {
   if (j.status === 'error') return `<span class="stage error">Failed</span>`;
@@ -1024,7 +1053,7 @@ function jobCard(j, opts = {}) {
     ${spark}${bar}
     ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
     <div class="acts">${j.status === 'error' ? `<button class="small primary" data-act="retry">Retry</button>` : ''}
-      ${j.file ? `<button class="small ghost" data-act="reveal">Show file</button>` : ''}
+      ${j.file ? `<button class="small ghost" data-act="reveal">Show file</button>` : binNote(j)}
       ${opts.extra || ''}
       ${j.status !== 'working' ? `<button class="small ghost danger" data-act="delete">Remove</button>` : ''}</div>
     ${log ? `<details class="log"><summary>Activity</summary>${log}</details>` : ''}
@@ -1039,6 +1068,7 @@ function sparkSvg(j) {
   return `<svg class="spark" viewBox="0 0 300 34" preserveAspectRatio="none">${rects}<polyline points="${pts}" fill="none" stroke="#e8a028" stroke-width="1.5"/></svg>`;
 }
 
+const binNote = j => j.trash ? `<span class="hint">${j.trash.deleted ? 'Video file deleted to free space.' : 'Video file is in the <a href="#" data-act="trash">trash can</a>.'}</span>` : '';
 function approvalCard(j, o) {
   const plats = j.platforms || {};
   const sug = S.suggested?.[o.id] || '';
@@ -1055,7 +1085,7 @@ function approvalCard(j, o) {
       <div class="hint">${esc(sugText)}</div>`;
     else if (s.state === 'handed_off' || s.state === 'scheduled') body = `
       <div class="hint">${s.state === 'scheduled' ? `Set Studio's schedule to <b>${esc((s.when || '').replace('T', ' '))}</b>. ` : ''}Studio and the video folder are open: drag the video in, paste the caption, ${s.state === 'scheduled' ? 'schedule' : 'post'}.</div>
-      <div class="btns" style="margin-top:6px"><button class="ghost small" data-act="copy" data-p="${p}">Copy caption</button><button class="ghost small" data-act="studio" data-p="${p}">Open Studio again</button><button class="ghost small" data-act="reveal">Show file</button></div>
+      <div class="btns" style="margin-top:6px"><button class="ghost small" data-act="copy" data-p="${p}">Copy caption</button><button class="ghost small" data-act="studio" data-p="${p}">Open Studio again</button>${j.file ? '<button class="ghost small" data-act="reveal">Show file</button>' : ''}</div>
       <div class="sched"><input type="text" placeholder="Post link (optional)" data-link="${p}"><button class="primary small" data-act="posted" data-p="${p}">Mark posted</button></div>
       <div class="hint">The Boss also finds it automatically on the next stats refresh.</div>`;
     else if (s.state === 'posted') body = `<div class="hint">Posted${s.link ? ` · <a href="${esc(s.link)}" target="_blank" rel="noopener">open</a>` : ''}${s.views != null ? ` · ${fmtN(s.views)} views` : ''}</div>`;
@@ -1064,7 +1094,7 @@ function approvalCard(j, o) {
   }).join('');
   const waiting = Object.values(plats).some(s => s.state === 'waiting');
   return `<div class="job approve" data-id="${esc(j.id)}">
-    ${j.file ? `<video src="/media/${esc(j.id)}?t=${TOKEN}" controls preload="metadata" playsinline></video>` : ''}
+    ${j.file ? `<video src="/media/${esc(j.id)}?t=${TOKEN}" controls preload="metadata" playsinline></video>` : binNote(j)}
     <div class="t" style="margin-top:8px">${clipName(j)} · ${esc(j.title)}</div>
     <div class="m">${fmtT(j.start)}–${fmtT(j.end)} · ${Math.round(j.end - j.start)}s · hook “${esc(j.hook || '')}”</div>
     ${plats.tt ? `<label>TikTok caption<textarea data-field="caption_tt" rows="3" ${waiting ? '' : 'readonly'}>${esc(j.caption_tt || '')}</textarea></label>` : ''}
@@ -1082,6 +1112,7 @@ function panelHtml() {
     `<div class="empty">Create your first office to hire the team.</div><button class="primary" data-act="newoffice">+ New office</button>`];
   if (isRes(o)) return researchPanel(o);
   const jobs = jobsOf();
+  if (view.kind === 'trash') return trashPanel(o, jobs);
   if (view.kind === 'team') {
     const rows = Object.entries(AGENTS).map(([k, a]) => {
       const info = agentInfo(k), failed = jobs.filter(j => j.stage === AGENT_STAGE[k] && j.status === 'error').length;
@@ -1104,6 +1135,7 @@ function panelHtml() {
       <div class="section">Team</div>${rows}
       ${o.notes ? `<div class="section">Office rules</div><div class="hint">${esc(o.notes)}</div>` : ''}
       ${researchTips(o)}
+      ${trashLine(o)}
       <div class="section">Events</div>
       ${events.length ? `<div class="events">${events.map(([ts, who, t]) => `<div class="ev"><span class="ts">${clockTime(ts)}</span><b style="color:${AGENTS[who]?.color || '#aaa'}">${esc(AGENTS[who]?.name || who)}</b> ${esc(t)}</div>`).join('')}</div>` : '<div class="empty">Quiet so far.</div>'}
       <div class="section">Recent work</div>
@@ -1149,7 +1181,7 @@ function panelHtml() {
     const waiting = by(j => j.stage === 'upload' && j.status === 'waiting');
     const pending = by(j => j.stage === 'live' && Object.values(j.platforms || {}).some(p => ['handed_off', 'scheduled'].includes(p.state)));
     const posted = by(j => j.stage === 'live' && !pending.includes(j)).slice(0, 10);
-    return [head, `${loginBox(o)}<div class="hint"><b>Post now</b> copies the caption, opens ${esc(o.name)}'s own browser window on Studio, and shows the video file to drag in. <b>Schedule</b> does the same and tells you the time to set in Studio's scheduler.</div>
+    return [head, `${loginBox(o)}${trashLine(o)}<div class="hint"><b>Post now</b> copies the caption, opens ${esc(o.name)}'s own browser window on Studio, and shows the video file to drag in. <b>Schedule</b> does the same and tells you the time to set in Studio's scheduler.</div>
       <div class="section">Ready for you (${waiting.length})</div>${waiting.map(j => approvalCard(j, o)).join('') || '<div class="empty">Nothing waiting.</div>'}
       ${pending.length ? `<div class="section">Handed off, confirm when live</div>${pending.map(j => approvalCard(j, o)).join('')}` : ''}
       ${posted.length ? `<div class="section">Done</div>${posted.map(j => approvalCard(j, o)).join('')}` : ''}`];
@@ -1166,6 +1198,33 @@ function panelHtml() {
       ${posts.length ? `<div class="section">Top posts</div><table class="posts">${posts.map(p => `<tr><td>${p.plat}</td><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc((p.title || '').slice(0, 60))}</a></td><td>${fmtN(p.views)}</td></tr>`).join('')}</table>` : ''}`];
   }
   return ['', ''];
+}
+
+// ---- Trash can
+const TRASH_TXT = { 0: 'deleted right away', 1: 'kept 1 day', 3: 'kept 3 days', 7: 'kept 7 days', 14: 'kept 14 days', 30: 'kept 30 days' };
+function trashLine(o) {
+  const t = S.trash?.[o.id] || { count: 0, size: '0 MB', freed: 0 };
+  const on = o.settings.auto_trash !== false;
+  return `<button class="ghost trashbtn" data-act="trash">🗑 Trash can: ${t.count ? `${t.count} video(s), ${esc(t.size)}` : 'empty'}${t.freed ? ` · ${esc(t.freed_text)} freed` : ''}${on ? '' : ' · auto-bin off'}</button>`;
+}
+const left = sec => sec <= 0 ? 'any minute' : sec < 3600 ? `${Math.ceil(sec / 60)} min` : sec < 86400 ? `${Math.round(sec / 3600)} h` : `${Math.round(sec / 86400)} day(s)`;
+function trashPanel(o, jobs) {
+  const t = S.trash?.[o.id] || { count: 0, size: '0 MB', freed: 0, freed_text: '0 MB' };
+  const s = o.settings, days = s.trash_days ?? 3, on = s.auto_trash !== false;
+  const inBin = jobs.filter(j => j.trash && !j.trash.deleted).sort((a, b) => b.trash.ts - a.trash.ts);
+  const gone = jobs.filter(j => j.trash?.deleted).length;
+  const bin = jobs.filter(j => j.stage === 'live' && j.file && Object.values(j.platforms || {}).some(p => p.state === 'posted'));
+  const head = `<div class="headrow"><button class="ghost small back" data-act="team">← Team</button></div>
+    <h2><span class="avatar" style="background:#6f7d8c">🗑</span>Trash can</h2><p>Frees disk space for new videos</p>`;
+  const row = j => `<div class="job" data-id="${esc(j.id)}"><div class="t">${clipName(j)} · ${esc(j.title)}</div>
+    <div class="m">${esc(j.trash.size_text || '')} · binned ${ago(j.trash.ts)} · ${esc(j.trash.why || '')} · deleted for good in ${left(j.trash.ts + days * 86400 - Date.now() / 1000)}</div>
+    <div class="acts"><button class="small ghost" data-act="trashrestore">Restore</button></div></div>`;
+  return [head, `<div class="hint">${on ? `When a clip is posted on every platform you picked (skipped ones don't count), it moves here by itself: from <b>Mark posted</b> or when the Boss spots it live. ${days ? `Files are <b>${TRASH_TXT[days] || `kept ${days} days`}</b> so you can restore them, then deleted for good.` : 'Files are <b>deleted right away</b> (no restore).'}` : 'Auto-bin is <b>off</b> for this office: posted videos stay on disk. Turn it on in Settings.'} Change in Settings.</div>
+    <div class="stats"><div class="stat"><b>${t.count}</b><span>in trash</span></div><div class="stat"><b>${esc(t.size)}</b><span>taking space</span></div><div class="stat"><b>${esc(t.freed_text)}</b><span>freed so far</span></div></div>
+    ${t.count ? `<button class="primary danger" style="width:100%;margin-top:10px" data-act="trashempty">Empty trash now (${esc(t.size)})</button>` : ''}
+    <div class="section">In the trash (${inBin.length})</div>${inBin.map(row).join('') || '<div class="empty">Nothing here. Posted videos land here automatically.</div>'}
+    ${bin.length ? `<div class="section">Posted, still on disk (${bin.length})</div>${bin.map(j => `<div class="job" data-id="${esc(j.id)}"><div class="t">${clipName(j)} · ${esc(j.title)}</div><div class="m">${Object.entries(j.platforms || {}).map(([p, x]) => `${p === 'tt' ? 'TikTok' : 'YouTube'}: ${esc(x.state.replace('_', ' '))}`).join(' · ')}${j.keep ? ' · kept (restored)' : ''}</div><div class="acts"><button class="small ghost" data-act="trashnow">Move to trash</button></div></div>`).join('')}` : ''}
+    ${gone ? `<div class="hint" style="margin-top:10px">${gone} video file(s) already deleted for good. Their captions and stats stay in the office.</div>` : ''}`];
 }
 
 // ---- Research office panel
@@ -1292,6 +1351,10 @@ document.addEventListener('click', e => {
   const a = btn.dataset.act, card = btn.closest('[data-id]'), id = card?.dataset.id, p = btn.dataset.p;
   const job = S.jobs.find(j => j.id === id);
   if (a === 'team') return openTeam();
+  if (a === 'trash') return openTrash();
+  if (a === 'trashempty') { if (confirm('Delete every video in the trash for good? This frees the space now and cannot be undone.')) act(async () => { const r = await api('/api/trash/empty', { office: cur }); toast(`Trash emptied: ${r.freed} freed.`); refresh(); }); return; }
+  if (a === 'trashrestore') return act(async () => { await api('/api/trash/restore', { id }); toast('Restored to its folder. It will not be binned again automatically.'); refresh(); });
+  if (a === 'trashnow') return act(async () => { await api('/api/trash/now', { id }); toast('Moved to the trash can.'); refresh(); });
   if (a === 'term') return openTerminal(btn.dataset.a);
   if (a === 'bossmode') return B.on ? exitBoss() : enterBoss();
   if (a === 'sky') return setSky(btn.dataset.sky);
@@ -1368,6 +1431,8 @@ function openForm(o, pre = null) {
   form.part_len.value = String(s.part_len || 600);
   if (!form.part_len.value) form.part_len.value = '600';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
+  form.auto_trash.checked = s.auto_trash !== false;
+  form.trash_days.value = String(s.trash_days ?? 3);
   if (pre) {                                   // a Research idea fills in the new office
     form.name.value = pre.name || ''; form.niche.value = pre.niche || ''; form.hashtags.value = pre.hashtags || '';
     form.sources.value = (pre.sources || []).join('\n'); form.notes.value = pre.notes || '';
@@ -1415,6 +1480,8 @@ form.addEventListener('submit', e => {
   settings.mode = form.mode.value;
   settings.part_len = Number(form.part_len.value);
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
+  settings.auto_trash = form.auto_trash.checked;
+  settings.trash_days = Number(form.trash_days.value);
   if (form.dataset.kind === 'research') return act(async () => {
     await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
     const r = await api('/api/office/save', {
@@ -1487,7 +1554,7 @@ function update() {
   if (isRes()) loadReport(office());
   renderTabs();
   drawSign(office()); drawTeamBoard(office(), jobsOf()); drawBossBoard(office());
-  detectHandoffs(); updateStations(); renderPanel(); renderTerminal();
+  detectHandoffs(); updateStations(); updateBin(); renderPanel(); renderTerminal();
 }
 // the code on disk changed (git pull) but this server still runs the old code
 function staleBanner(on) {

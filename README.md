@@ -70,9 +70,23 @@ Settings → **This PC** applies to every office:
   when your ffmpeg supports it, and falls back to the CPU on its own if it doesn't. The line under it
   shows what is actually being used. Needs the latest HighlightClipper.
 
+## Trash can (frees disk space)
+
+Every video office has a trash can next to the Uploader's desk. Once a clip is posted on **every**
+platform you picked for it (skipped ones don't count), its video file moves to the trash can by itself:
+when you press **Mark posted**, or when the Boss finds the post on the next stats refresh. Clips
+posted before this feature existed get binned within a minute of starting Clip Office.
+
+- Files wait in `Videos\ClipOffice\Trash\<office name>\` and are deleted for good after **3 days**
+  (Settings → *Trash keeps files*: right away, 1, 3, 7, 14 or 30 days).
+- Click the bin (or *Trash can* in the team list) to see what's in it, **Restore** a file, or
+  **Empty trash now**. A restored file is never binned again automatically.
+- Turn it off per office with *Move posted videos to the trash can* in Settings.
+- Captions, titles and stats stay in the office after the file is gone.
+
 ## Where things go
 
-- Rendered shorts: `Videos\ClipOffice\<office name>\`
+- Rendered shorts: `Videos\ClipOffice\<office name>\` (posted ones move to `Videos\ClipOffice\Trash\`)
 - Office data: `data\state.json` (offices, job history, Boss stats). Not committed to git.
 - Browser logins: one Chrome/Edge profile per office. Offices imported from Jarvis Agent Office reuse Jarvis's profiles, so existing TikTok logins carry over.
 

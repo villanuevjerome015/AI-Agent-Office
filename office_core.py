@@ -35,6 +35,8 @@ DATA_DIR = APP_DIR / "data"
 STATE_FILE = DATA_DIR / "state.json"
 CLIPPER_DIR = Path.home() / "Documents" / "HighlightClipper"
 VIDEOS_ROOT = Path.home() / "Videos" / "ClipOffice"
+TRASH_ROOT = VIDEOS_ROOT / "Trash"
+TRASH_DAYS = (0, 1, 3, 7, 14, 30)
 JARVIS_DIR = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "Jarvis Agent Office"
 
 sys.path.insert(0, str(CLIPPER_DIR))
@@ -58,6 +60,8 @@ DEFAULT_SETTINGS = {
     "scout_pick": "latest",     # "latest": newest uploads first; "top": uploads beating the channel's usual views
     "mode": "highlights",       # "highlights": Highlighter clips the best moments; "parts": Splitter posts the whole video in parts
     "part_len": 600,            # longest part in seconds (TikTok: 10 min in the app, 60 min from TikTok Studio on the web)
+    "auto_trash": True,         # once a video is posted everywhere it was meant to go, move its file to the trash can
+    "trash_days": 3,            # the trash can empties itself after this many days (0 = delete right away)
 }
 PART_LENGTHS = (60, 90, 180, 300, 600, 1200, 3600)
 
@@ -768,7 +772,130 @@ def mark_posted(store: Store, job: dict, platform: str, link: str = ""):
     p.update(state="posted", link=link.strip(), posted_at=now())
     store.log(job, "uploader", f"Marked as posted on {PLATFORM[platform]}." + (f" {link}" if link else ""))
     finish_if_done(store, job)
+    trash_if_posted(store, job)
     store.touch()
+
+
+# =========================================================================== trash can
+# A posted video's file only takes up space, so once it is live everywhere it was meant to go it
+# moves to Videos/ClipOffice/Trash/<office>. The trash can empties itself after a few days (or you
+# empty it); until then Restore puts the file back.
+def _fmt_bytes(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def is_posted_everywhere(job: dict) -> bool:
+    plats = job.get("platforms") or {}
+    states = [p.get("state") for p in plats.values()]
+    return bool(states) and "posted" in states and all(st in ("posted", "skipped") for st in states)
+
+
+def trash_if_posted(store: Store, job: dict) -> bool:
+    office = store.office(job.get("office", ""))
+    if not office or not office["settings"].get("auto_trash") or job.get("keep") or not is_posted_everywhere(job):
+        return False
+    return move_to_trash(store, office, job, "it's posted")
+
+
+def move_to_trash(store: Store, office: dict, job: dict, why: str) -> bool:
+    f = job.get("file") or ""
+    if not f or not os.path.isfile(f):
+        return False
+    size = os.path.getsize(f)
+    days = int(office["settings"].get("trash_days", 3))
+    try:
+        if days <= 0:
+            os.remove(f)
+            job["trash"] = {"name": os.path.basename(f), "size": size, "size_text": _fmt_bytes(size), "why": why, "ts": now(), "deleted": now()}
+            msg = f"Deleted the video file because {why} ({_fmt_bytes(size)} freed)."
+        else:
+            folder = TRASH_ROOT / engine._safe(office["name"])
+            folder.mkdir(parents=True, exist_ok=True)
+            dest = folder / os.path.basename(f)
+            n = 1
+            while dest.exists():
+                dest = folder / f"{Path(f).stem} ({n}){Path(f).suffix}"
+                n += 1
+            try:
+                shutil.move(f, dest)
+            except OSError:
+                if os.path.exists(f) and dest.exists():      # half-done copy of a file that's still open
+                    try: os.remove(dest)
+                    except OSError: pass
+                raise
+            job["trash"] = {"name": os.path.basename(f), "size": size, "size_text": _fmt_bytes(size), "why": why, "ts": now(), "path": str(dest), "orig": f}
+            msg = (f"Moved the video file to the trash can because {why}. It's deleted for good in "
+                   f"{days} day{'s' if days != 1 else ''} ({_fmt_bytes(size)}).")
+    except OSError:
+        return False            # e.g. still open in the browser's upload; tried again later
+    job["file"] = ""
+    store.log(job, "uploader", msg)
+    store.touch()
+    return True
+
+
+def restore_from_trash(store: Store, job: dict):
+    t = job.get("trash") or {}
+    if t.get("deleted") or not t.get("path") or not os.path.isfile(t["path"]):
+        raise ValueError("That video was already deleted for good, so it can't be restored. Re-render it instead.")
+    dest = Path(t.get("orig") or (VIDEOS_ROOT / t["name"]))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest = dest.with_name(f"{dest.stem} (restored){dest.suffix}")
+    shutil.move(t["path"], dest)
+    job["file"], job["keep"] = str(dest), True        # restored on purpose: don't trash it again
+    job.pop("trash", None)
+    store.log(job, "uploader", "Restored the video file from the trash can. It stays until you remove it.")
+    store.touch()
+
+
+def purge_trash(store: Store, office: dict, everything: bool = False) -> int:
+    """Delete trash older than the office's limit (or all of it). Returns bytes freed."""
+    days = int(office["settings"].get("trash_days", 3))
+    freed = 0
+    for j in store.jobs(office["id"]):
+        t = j.get("trash")
+        if not t or t.get("deleted") or not t.get("path"):
+            continue
+        if everything or now() - t["ts"] >= days * 86400:
+            try:
+                if os.path.exists(t["path"]):
+                    os.remove(t["path"])
+            except OSError:
+                continue
+            t["deleted"] = now()
+            freed += t.get("size", 0)
+            store.log(j, "uploader", "Emptied from the trash can: deleted for good.")
+    if freed:
+        store.touch()
+    return freed
+
+
+def trash_info(store: Store, office: dict) -> dict:
+    items, held, freed = [], 0, 0
+    for j in store.jobs(office["id"]):
+        t = j.get("trash")
+        if not t:
+            continue
+        if t.get("deleted"):
+            freed += t.get("size", 0)
+        else:
+            held += t.get("size", 0)
+            items.append(j["id"])
+    return {"count": len(items), "bytes": held, "freed": freed, "size": _fmt_bytes(held),
+            "freed_text": _fmt_bytes(freed), "items": items}
+
+
+def sweep_trash(store: Store, office: dict):
+    """Every minute: bin posted videos (also ones posted before this existed, or whose file was
+    busy last time) and empty what's past its days."""
+    for j in store.jobs(office["id"]):
+        if j.get("stage") == "live" and j.get("file"):
+            trash_if_posted(store, j)
+    purge_trash(store, office)
 
 
 # =========================================================================== boss (analytics)
@@ -852,6 +979,7 @@ def match_posts(store: Store, office: dict):
                     p["likes"] = post["likes"]
                     break
         finish_if_done(store, j) if j.get("stage") == "upload" else None
+        trash_if_posted(store, j)
 
 
 def avg(xs):
@@ -1001,6 +1129,7 @@ class Office:
     def __init__(self, store: Store):
         self.store = store
         self.threads: dict[tuple, threading.Thread] = {}
+        self.swept: dict[str, float] = {}
         threading.Thread(target=self._supervise, daemon=True).start()
 
     def _supervise(self):
@@ -1022,6 +1151,12 @@ class Office:
             time.sleep(2)
 
     def _timers(self, o: dict):
+        if now() - self.swept.get(o["id"], 0) > 60:
+            self.swept[o["id"]] = now()
+            try:
+                sweep_trash(self.store, o)
+            except Exception:   # noqa: BLE001 - never stop the office over housekeeping
+                pass
         s = o["settings"]
         hrs = float(s.get("auto_scout_hours") or 0)
         if hrs > 0 and o.get("sources") and now() - o.get("last_auto_scout", 0) > hrs * 3600:

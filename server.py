@@ -64,6 +64,7 @@ def api_state(_body):
     snap["stale"] = code_build() != BUILD
     snap["chat"] = chat.status()
     snap["research_tips"] = research.tips_for_all(store)
+    snap["trash"] = {o["id"]: core.trash_info(store, o) for o in store.data["offices"] if not research.is_research(o)}
     snap["countries"] = research.COUNTRIES
     snap["research_defaults"] = research.DEFAULT_TOPICS
     snap["app"] = dict(store.data.get("app", {}), cpus=os.cpu_count() or 4)
@@ -124,7 +125,10 @@ def api_office_save(body):
                                    else int(body["settings"][k])))
         if s["max_len"] < s["min_len"]:
             s["max_len"] = s["min_len"]
-        for k in ("captions", "headline", "watermark"):
+        if "trash_days" in body.get("settings", {}):
+            d = int(body["settings"]["trash_days"])
+            s["trash_days"] = d if d in core.TRASH_DAYS else 3
+        for k in ("captions", "headline", "watermark", "auto_trash"):
             if k in body.get("settings", {}):
                 s[k] = bool(body["settings"][k])
         if body.get("settings", {}).get("mode") in ("highlights", "parts"):
@@ -177,6 +181,25 @@ def save_research_office(o, name: str, body: dict):
         o["rstate"]["last_day"] = time.strftime("%Y-%m-%d")
         research.start_run(store, o)
     return {"id": o["id"]}
+
+
+def api_trash_empty(body):
+    o = _office(body)
+    freed = core.purge_trash(store, o, everything=True)
+    return {"freed": core._fmt_bytes(freed)}
+
+
+def api_trash_restore(body):
+    core.restore_from_trash(store, _job(body))
+    return {}
+
+
+def api_trash_now(body):
+    j = _job(body)
+    o = store.office(j["office"])
+    if not core.move_to_trash(store, o, j, "you binned it"):
+        raise ValueError("There's no video file to bin.")
+    return {}
 
 
 def api_research_run(body):
@@ -354,6 +377,7 @@ ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/chat": api_chat, "/api/chat/key": api_chat_key,
           "/api/research/run": api_research_run, "/api/research/report": api_research_report,
           "/api/office/add_source": api_add_source,
+          "/api/trash/empty": api_trash_empty, "/api/trash/restore": api_trash_restore, "/api/trash/now": api_trash_now,
           "/api/app/save": api_app_save, "/api/encoder": api_encoder}
 
 
