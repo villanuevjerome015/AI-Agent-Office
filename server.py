@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import office_chat as chat
 import office_core as core
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -56,6 +57,7 @@ def api_state(_body):
     snap["framings"] = list(core.engine.SHORT_FRAMING)
     snap["videos_root"] = str(core.VIDEOS_ROOT)
     snap["stale"] = code_build() != BUILD
+    snap["chat"] = chat.status()
     snap["logins"] = {o["id"]: core.login_status(o) for o in store.data["offices"]}
     return snap
 
@@ -217,6 +219,17 @@ def api_login(body):
     return {}
 
 
+def api_chat(body):
+    o = _office(body)
+    hist = body.get("history") if isinstance(body.get("history"), list) else []
+    return chat.answer(store, o, str(body.get("question", "")), hist)
+
+
+def api_chat_key(body):
+    chat.save_key(str(body.get("key", "")))
+    return chat.status()
+
+
 def api_shutdown(_body):
     """Save and exit, so the launcher can start the updated code. Unfinished jobs resume."""
     def bye():
@@ -240,7 +253,8 @@ ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/office/delete": api_office_delete, "/api/scout": api_scout, "/api/job": api_job,
           "/api/upload": api_upload, "/api/posted": api_posted, "/api/boss/refresh": api_boss,
           "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
-          "/api/login": api_login, "/api/shutdown": api_shutdown}
+          "/api/login": api_login, "/api/shutdown": api_shutdown,
+          "/api/chat": api_chat, "/api/chat/key": api_chat_key}
 
 
 # --------------------------------------------------------------------------- HTTP
