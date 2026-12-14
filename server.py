@@ -88,6 +88,10 @@ def api_office_save(body):
         for k in ("captions", "headline", "watermark"):
             if k in body.get("settings", {}):
                 s[k] = bool(body["settings"][k])
+        if body.get("settings", {}).get("mode") in ("highlights", "parts"):
+            s["mode"] = body["settings"]["mode"]
+        if "part_len" in body.get("settings", {}):
+            s["part_len"] = max(30, min(3600, int(body["settings"]["part_len"])))
         if body.get("settings", {}).get("scout_pick") in ("latest", "top"):
             s["scout_pick"] = body["settings"]["scout_pick"]
         if body.get("settings", {}).get("framing") in core.engine.SHORT_FRAMING:
@@ -132,6 +136,11 @@ def api_job(body):
                     j[k] = str(body[k])[:2200]
             if "headline" in body and j.get("stage") in ("caption", "upload") and j.get("kind") == "clip":
                 pass   # headline is burned in; changing it needs a re-render (use "rerender")
+        elif act in ("split", "highlights"):
+            # send one source video to the other agent: whole video in parts, or best moments
+            if j.get("kind") != "source" or j["status"] in ("queued", "working"):
+                raise ValueError("Only a finished or failed source video can be sent on.")
+            j.update(stage=act, status="queued", progress=0, error="")
         elif act == "rerender":
             if j.get("kind") != "clip":
                 raise ValueError("Only clips can be re-rendered.")

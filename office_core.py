@@ -39,8 +39,8 @@ JARVIS_DIR = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "Jarvis Agent O
 sys.path.insert(0, str(CLIPPER_DIR))
 import engine  # noqa: E402  (HighlightClipper's engine: detection, download, 9:16 render)
 
-AGENTS = ["scout", "highlighter", "editor", "captioner", "uploader", "boss"]
-STAGE_AGENT = {"scout": "scout", "highlights": "highlighter", "edit": "editor",
+AGENTS = ["scout", "highlighter", "splitter", "editor", "captioner", "uploader", "boss"]
+STAGE_AGENT = {"scout": "scout", "highlights": "highlighter", "split": "splitter", "edit": "editor",
                "caption": "captioner", "upload": "uploader", "live": "boss"}
 COLORS = ["#5cc8a8", "#f28b70", "#7c9cf5", "#f2c14e", "#b48cf2", "#4fb3d9"]
 
@@ -55,7 +55,10 @@ DEFAULT_SETTINGS = {
     "watermark": True,          # @handle under the captions
     "auto_scout_hours": 0,      # 0 = off; otherwise scout every saved source this often
     "scout_pick": "latest",     # "latest": newest uploads first; "top": uploads beating the channel's usual views
+    "mode": "highlights",       # "highlights": Highlighter clips the best moments; "parts": Splitter posts the whole video in parts
+    "part_len": 600,            # longest part in seconds (TikTok: 10 min in the app, 60 min from TikTok Studio on the web)
 }
+PART_LENGTHS = (60, 90, 180, 300, 600, 1200, 3600)
 
 HEAVY = threading.Semaphore(2)   # at most 2 downloads/renders at once across all offices
 
@@ -372,13 +375,18 @@ def run_scout(store: Store, office: dict, job: dict):
         with store.lock:
             office.setdefault("used_ids", []).append(p["id"])
             office["used_ids"] = office["used_ids"][-500:]
-        store.add_job(kind="source", office=oid, stage="highlights", parent=job["id"],
+        store.add_job(kind="source", office=oid, stage=source_stage(office), parent=job["id"],
                       url=f"https://www.youtube.com/watch?v={p['id']}", video_id=p["id"],
                       title=p["title"], creator=p["creator"], views=p["views"],
                       duration=p["duration"], why=p["why"])
         found.append(f"“{tidy_title(p['title'], 60)}” ({p['why']})")
     job["found"] = len(found)
-    store.log(job, "scout", "Sent to Highlighter: " + "; ".join(found))
+    job["sent_to"] = "splitter" if source_stage(office) == "split" else "highlighter"
+    store.log(job, "scout", f"Sent to {job['sent_to'].title()}: " + "; ".join(found))
+
+
+def source_stage(office: dict) -> str:
+    return "split" if office["settings"].get("mode") == "parts" else "highlights"
 
 
 def run_highlighter(store: Store, office: dict, job: dict):
@@ -397,6 +405,7 @@ def run_highlighter(store: Store, office: dict, job: dict):
     step = max(1, len(a.curve) // 120)
     job["curve"] = [round(max(a.curve[i:i + step]), 3) for i in range(0, len(a.curve), step)]
     job["notes"] = a.notes
+    job["mode"] = "highlights"
     hs = sorted(a.highlights, key=lambda h: h.score, reverse=True)[: int(s["clips_per_video"])]
     hs.sort(key=lambda h: h.start)
     for n, h in enumerate(hs, 1):
@@ -410,6 +419,39 @@ def run_highlighter(store: Store, office: dict, job: dict):
         + ". " + " ".join(a.notes))
 
 
+def run_splitter(store: Store, office: dict, job: dict):
+    """Whole video, in order, cut into parts no longer than the office's part length.
+    Cuts land on pauses in speech (from YouTube's captions) so no part stops mid-sentence."""
+    oid, s = office["id"], office["settings"]
+    part_len = int(s.get("part_len") or 600)
+    store.set_rt(oid, "splitter", task=f"Planning parts of “{tidy_title(job['title'], 40)}”", progress=10)
+
+    def log(m):
+        store.set_rt(oid, "splitter", task=m)
+        store.log(job, "splitter", m)
+
+    with HEAVY:
+        a = engine.plan_parts(job["url"], part_len, True, log)
+    store.analyses[job["id"]] = a
+    step = max(1, len(a.curve) // 120)
+    job["curve"] = [round(max(a.curve[i:i + step]), 3) for i in range(0, len(a.curve), step)]
+    job["notes"] = a.notes
+    job["mode"] = "parts"
+    total = len(a.highlights)
+    for n, h in enumerate(a.highlights, 1):
+        store.add_job(kind="clip", office=oid, stage="edit", parent=job["id"], url=job["url"],
+                      video_id=job["video_id"], title=job["title"], creator=job.get("creator", ""),
+                      clip_no=n, part_of=total, start=h.start, end=h.end, score=0, reasons=h.reasons,
+                      headline=make_headline(job["title"]))
+    job["clips"] = total
+    store.log(job, "splitter", f"Cut into {total} part(s) of up to {engine.fmt_time(part_len)}: " + ", ".join(
+        f"{engine.fmt_time(h.start)}-{engine.fmt_time(h.end)}" for h in a.highlights) + ". " + " ".join(a.notes))
+
+
+def clip_name(job: dict) -> str:
+    return f"part {job['clip_no']}/{job['part_of']}" if job.get("part_of") else f"clip {job['clip_no']}"
+
+
 def analysis_for(store: Store, clip: dict):
     a = store.analyses.get(clip["parent"])
     if a is None:          # app restarted since the Highlighter ran: reload the video info
@@ -420,7 +462,7 @@ def analysis_for(store: Store, clip: dict):
 
 def run_editor(store: Store, office: dict, job: dict):
     oid, s = office["id"], office["settings"]
-    label = f"clip {job['clip_no']} of “{tidy_title(job['title'], 30)}”"
+    label = f"{clip_name(job)} of “{tidy_title(job['title'], 30)}”"
     store.set_rt(oid, "editor", task=f"Downloading {label}", progress=0)
 
     def prog(p, _line=""):
@@ -435,14 +477,16 @@ def run_editor(store: Store, office: dict, job: dict):
         a = analysis_for(store, job)
         h = engine.Highlight(float(job["start"]), float(job["end"]), job.get("score", 0),
                              job.get("reasons", []),
-                             title=(job.get("headline") or None) if s["headline"] else None)
+                             title=(job.get("headline") or None) if s["headline"] else None,
+                             label=f"Part {job['clip_no']} of {job['part_of']}" if job.get("part_of") else None)
         handle = office.get("tiktok") or office.get("youtube")
         wm = ({"text": handle, "pos": engine.BELOW_CAPTIONS, "size": "Medium"}
               if s["watermark"] and handle else None)
         out_dir = VIDEOS_ROOT / engine._safe(office["name"])
         files = engine.export_short(a, h, int(job["clip_no"]), str(out_dir), "1080p", s["framing"],
                                     bool(s["captions"]), False, on_progress=prog, log=log,
-                                    watermark=wm, title=None, title_caps=True)
+                                    watermark=wm, title=None, title_caps=True,
+                                    show_label=bool(job.get("part_of")))
     job["file"] = files[-1]
     store.log(job, "editor", f"Rendered 1080x1920 ({engine.fmt_time(job['end'] - job['start'])}): "
               f"{os.path.basename(job['file'])}")
@@ -459,16 +503,22 @@ def pick_hook(office: dict, job: dict) -> tuple[str, str]:
 
 
 def run_captioner(store: Store, office: dict, job: dict):
-    store.set_rt(office["id"], "captioner", task=f"Writing caption for clip {job['clip_no']}", progress=50)
+    store.set_rt(office["id"], "captioner", task=f"Writing caption for {clip_name(job)}", progress=50)
     boss = office["boss"]
     t = sentence_case(tidy_title(job["title"], 70))
     # Several clips from one video: number them so every caption is unique (TikTok
     # dislikes duplicates, and the Boss matches posts by caption text).
     siblings = [j for j in store.jobs(office["id"]) if j.get("kind") == "clip" and j.get("parent") == job.get("parent")]
-    if len(siblings) > 1 and job.get("clip_no"):
-        t = f"{t} (Part {job['clip_no']})"
-    hid, tpl = pick_hook(office, job)
-    hook = tpl.format(t=t)
+    short = float(job.get("end", 0)) - float(job.get("start", 0)) <= 180   # Shorts are up to 3 min
+    if job.get("part_of"):
+        n, total = job["clip_no"], job["part_of"]
+        hid, hook = "parts", f"Part {n}/{total} · {t}" + (f" (follow for Part {n + 1})" if n < total else " (final part)")
+        t = f"{t} (Part {n}/{total})"
+    else:
+        if len(siblings) > 1 and job.get("clip_no"):
+            t = f"{t} (Part {job['clip_no']})"
+        hid, tpl = pick_hook(office, job)
+        hook = tpl.format(t=t)
     core = re.findall(r"#\w+", office.get("hashtags", "")) or \
         [tag(w) for w in re.findall(r"\w+", office.get("niche", ""))[:1] if tag(w)]
     creator = tag(job.get("creator", ""))
@@ -477,10 +527,11 @@ def run_captioner(store: Store, office: dict, job: dict):
     base = [x for x in dedupe_tags(core + learned + [creator] + title_tags(job["title"]))
             if x.lower() not in weak or x in core]
     tt_tags = dedupe_tags(base[:5] + ["#fyp"])
-    yt_tags = dedupe_tags(["#shorts"] + base[:3])
+    yt_tags = dedupe_tags((["#shorts"] if short else []) + base[:3])
     job["hook"] = hid
     job["caption_tt"] = f"{hook} {' '.join(tt_tags)}"
-    job["yt_title"] = (t[:85] + " #shorts") if len(t) <= 85 else t[:84] + "… #shorts"
+    tail = " #shorts" if short else ""
+    job["yt_title"] = (t[:85] + tail) if len(t) <= 85 else t[:84] + "…" + tail
     job["caption_yt"] = f"{hook}\n\n{' '.join(yt_tags)}"
     job["hashtags"] = tt_tags
     job["platforms"] = {}
@@ -488,7 +539,7 @@ def run_captioner(store: Store, office: dict, job: dict):
         job["platforms"]["tt"] = {"state": "waiting"}
     if office.get("youtube"):
         job["platforms"]["yt"] = {"state": "waiting"}
-    why = f"hook style “{hid}”" + (" (Boss's best performer)" if boss.get("hook_rank", [None])[:1] == [hid] else "")
+    why = "numbered part" if hid == "parts" else f"hook style “{hid}”" + (" (Boss's best performer)" if boss.get("hook_rank", [None])[:1] == [hid] else "")
     store.log(job, "captioner", f"Caption ready, {why}. Hashtags: {' '.join(tt_tags)}")
 
 
@@ -883,7 +934,8 @@ def suggested_slot(office: dict) -> str:
 
 
 # =========================================================================== work loop
-RUNNERS = {"scout": run_scout, "highlights": run_highlighter, "edit": run_editor, "caption": run_captioner}
+RUNNERS = {"scout": run_scout, "highlights": run_highlighter, "split": run_splitter,
+           "edit": run_editor, "caption": run_captioner}
 NEXT_STAGE = {"edit": "caption", "caption": "upload"}
 
 
