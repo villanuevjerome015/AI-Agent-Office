@@ -58,6 +58,7 @@ def api_state(_body):
     snap["videos_root"] = str(core.VIDEOS_ROOT)
     snap["stale"] = code_build() != BUILD
     snap["chat"] = chat.status()
+    snap["app"] = dict(store.data.get("app", {}), cpus=os.cpu_count() or 4)
     snap["logins"] = {o["id"]: core.login_status(o) for o in store.data["offices"]}
     return snap
 
@@ -219,6 +220,23 @@ def api_login(body):
     return {}
 
 
+def api_app_save(body):
+    """Settings for this PC, shared by every office."""
+    with store.lock:
+        a = store.data.setdefault("app", {})
+        if "parallel" in body:
+            a["parallel"] = max(1, min(8, int(body["parallel"])))
+        if "gpu" in body:
+            a["gpu"] = bool(body["gpu"])
+        core.apply_app_settings(store)
+        store.touch()
+    return {"app": a, "encoder": core.encoder_name()}
+
+
+def api_encoder(_body):
+    return {"encoder": core.encoder_name()}
+
+
 def api_chat(body):
     o = _office(body)
     hist = body.get("history") if isinstance(body.get("history"), list) else []
@@ -254,7 +272,8 @@ ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/upload": api_upload, "/api/posted": api_posted, "/api/boss/refresh": api_boss,
           "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
           "/api/login": api_login, "/api/shutdown": api_shutdown,
-          "/api/chat": api_chat, "/api/chat/key": api_chat_key}
+          "/api/chat": api_chat, "/api/chat/key": api_chat_key,
+          "/api/app/save": api_app_save, "/api/encoder": api_encoder}
 
 
 # --------------------------------------------------------------------------- HTTP

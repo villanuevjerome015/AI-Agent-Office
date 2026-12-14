@@ -32,6 +32,16 @@ Double-click **`Clip Office.pyw`** (or the desktop shortcut). A small "Clip Offi
 Needs: Windows, Python 3.12, `yt-dlp` and `ffmpeg` (winget), Chrome or Edge, and the
 [HighlightClipper](../HighlightClipper) folder beside this one (its `engine.py` does the detection, downloads and rendering).
 
+## This PC (render speed)
+
+Settings → **This PC** applies to every office:
+
+- **Videos processed at once**: how many clips download/render side by side (the Editor runs that many
+  workers). 4 suits a 12-core CPU like a Ryzen 9 7900X3D; lower it if the PC feels sluggish.
+- **Use graphics card for rendering**: encodes on the GPU (AMD AMF, NVIDIA NVENC or Intel Quick Sync)
+  when your ffmpeg supports it, and falls back to the CPU on its own if it doesn't. The line under it
+  shows what is actually being used. Needs the latest HighlightClipper.
+
 ## Where things go
 
 - Rendered shorts: `Videos\ClipOffice\<office name>\`

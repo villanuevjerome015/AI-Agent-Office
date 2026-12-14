@@ -61,7 +61,52 @@ DEFAULT_SETTINGS = {
 }
 PART_LENGTHS = (60, 90, 180, 300, 600, 1200, 3600)
 
-HEAVY = threading.Semaphore(2)   # at most 2 downloads/renders at once across all offices
+class Limiter:
+    """Like a semaphore, but its size can change while the app runs (Settings → This PC)."""
+
+    def __init__(self, limit: int):
+        self.limit, self.active = limit, 0
+        self.cond = threading.Condition()
+
+    def set_limit(self, limit: int):
+        with self.cond:
+            self.limit = max(1, int(limit))
+            self.cond.notify_all()
+
+    def __enter__(self):
+        with self.cond:
+            while self.active >= self.limit:
+                self.cond.wait()
+            self.active += 1
+
+    def __exit__(self, *exc):
+        with self.cond:
+            self.active -= 1
+            self.cond.notify_all()
+
+
+HEAVY = Limiter(2)   # downloads/renders at once across all offices (Settings → This PC)
+APP_DEFAULTS = {"parallel": 2,     # videos analysed/rendered at the same time
+                "gpu": True}       # encode on the graphics card when it works
+
+
+def apply_app_settings(store: "Store"):
+    a = store.data.setdefault("app", {})
+    for k, v in APP_DEFAULTS.items():
+        a.setdefault(k, v)
+    HEAVY.set_limit(a["parallel"])
+    engine.VIDEO_ENCODER = "auto" if a["gpu"] else "cpu"
+
+
+def encoder_name() -> str:
+    """What renders right now, for the Settings window."""
+    if not hasattr(engine, "gpu_encoder"):
+        return "CPU (update HighlightClipper to use the graphics card)"
+    if engine.VIDEO_ENCODER == "cpu":
+        return "CPU"
+    g = engine.gpu_encoder()
+    return {"h264_amf": "AMD graphics card (AMF)", "h264_nvenc": "NVIDIA graphics card (NVENC)",
+            "h264_qsv": "Intel graphics (Quick Sync)"}.get(g, "CPU (no working graphics encoder found)")
 
 
 # =========================================================================== state
@@ -94,6 +139,7 @@ class Store:
                 j["progress"] = 0
         for o in self.data["offices"]:
             fill_office_defaults(o)
+        apply_app_settings(self)
         self.save_now()
         threading.Thread(target=self._saver, daemon=True).start()
 
@@ -473,8 +519,10 @@ def run_editor(store: Store, office: dict, job: dict):
 
     def prog(p, _line=""):
         job["progress"] = round(p, 1)
+        n = store.runtime.get(oid, {}).get("editor", {}).get("active", 1)
         store.set_rt(oid, "editor", progress=round(p, 1),
-                     task=("Downloading " if p < 50 else "Rendering 9:16 ") + label)
+                     task=("Downloading " if p < 50 else "Rendering 9:16 ") + label
+                     + (f" (+{n - 1} more at once)" if n > 1 else ""))
 
     def log(m):
         store.log(job, "editor", m)
@@ -946,11 +994,12 @@ NEXT_STAGE = {"edit": "caption", "caption": "upload"}
 
 
 class Office:
-    """Starts one worker thread per busy agent for every office."""
+    """Starts worker threads for every agent of every office. The Editor gets as many workers as
+    the "videos at once" setting, so several clips render side by side; the others get one."""
 
     def __init__(self, store: Store):
         self.store = store
-        self.threads: dict[tuple[str, str], threading.Thread] = {}
+        self.threads: dict[tuple, threading.Thread] = {}
         threading.Thread(target=self._supervise, daemon=True).start()
 
     def _supervise(self):
@@ -959,12 +1008,13 @@ class Office:
                 offices = list(self.store.data["offices"])
             for o in offices:
                 for stage in RUNNERS:
-                    key = (o["id"], stage)
-                    t = self.threads.get(key)
-                    if not t or not t.is_alive():
-                        t = threading.Thread(target=self._agent_loop, args=key, daemon=True)
-                        self.threads[key] = t
-                        t.start()
+                    for i in range(self._workers(stage)):
+                        key = (o["id"], stage, i)
+                        t = self.threads.get(key)
+                        if not t or not t.is_alive():
+                            t = threading.Thread(target=self._agent_loop, args=key, daemon=True)
+                            self.threads[key] = t
+                            t.start()
                 self._timers(o)
             time.sleep(2)
 
@@ -982,12 +1032,15 @@ class Office:
             b["tried"] = now()
             threading.Thread(target=boss_refresh, args=(self.store, o), daemon=True).start()
 
-    def _agent_loop(self, oid: str, stage: str):
+    def _workers(self, stage: str) -> int:
+        return int(self.store.data.get("app", {}).get("parallel", 2)) if stage == "edit" else 1
+
+    def _agent_loop(self, oid: str, stage: str, worker: int = 0):
         agent = STAGE_AGENT[stage]
         st = self.store
         while True:
             office = st.office(oid)
-            if office is None:
+            if office is None or worker >= self._workers(stage):   # setting lowered: retire
                 return
             with st.lock:
                 job = next((j for j in st.data["jobs"] if j["office"] == oid and j["stage"] == stage
@@ -996,10 +1049,13 @@ class Office:
                     job["status"], job["progress"], job["error"] = "working", 0, ""
                     st.touch()
             if not job:
-                st.set_rt(oid, agent, busy=False, task="", progress=0)
+                if not st.runtime.get(oid, {}).get(agent, {}).get("active"):
+                    st.set_rt(oid, agent, busy=False, task="", progress=0)
                 time.sleep(1.0)
                 continue
-            st.set_rt(oid, agent, busy=True, task="Starting…", progress=0, job=job["id"])
+            with st.lock:
+                active = st.runtime.get(oid, {}).get(agent, {}).get("active", 0) + 1
+            st.set_rt(oid, agent, busy=True, task="Starting…", progress=0, job=job["id"], active=active)
             try:
                 RUNNERS[stage](st, office, job)
                 with st.lock:
@@ -1016,4 +1072,9 @@ class Office:
                     job["status"], job["error"] = "error", msg[:600]
                 st.log(job, agent, "Problem: " + msg[:600])
             finally:
-                st.set_rt(oid, agent, busy=False, task="", progress=0, job=None)
+                with st.lock:
+                    left = max(0, st.runtime.get(oid, {}).get(agent, {}).get("active", 1) - 1)
+                    if left:
+                        st.set_rt(oid, agent, active=left)
+                    else:
+                        st.set_rt(oid, agent, busy=False, task="", progress=0, job=None, active=0)
