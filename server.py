@@ -16,12 +16,34 @@ import office_core as core
 WEB = Path(__file__).resolve().parent / "web"
 PORT = 8765
 TOKEN = secrets.token_urlsafe(24)       # injected into the page; required on every API call
+TOKEN_FILE = core.DATA_DIR / ".token"   # lets the launcher ask an old copy to stop after an update
+
+
+def code_build() -> str:
+    """Fingerprint of the code on disk (Clip Office + HighlightClipper engine). If it changes
+    while the server runs, a git pull happened and the running server is out of date."""
+    files = sorted(Path(__file__).resolve().parent.glob("*.py")) + [core.CLIPPER_DIR / "engine.py"]
+    parts = []
+    for f in files:
+        try:
+            parts.append(f"{f.name}:{f.stat().st_mtime_ns}")
+        except OSError:
+            pass
+    return str(abs(hash("|".join(parts))))
+
+
+BUILD = code_build()
 
 store: core.Store | None = None
 office: core.Office | None = None
 
 
 def start_backend():
+    try:
+        core.DATA_DIR.mkdir(exist_ok=True)
+        TOKEN_FILE.write_text(TOKEN, "utf-8")
+    except OSError:
+        pass
     global store, office
     store = core.Store()
     office = core.Office(store)
@@ -33,6 +55,7 @@ def api_state(_body):
     snap["suggested"] = {o["id"]: core.suggested_slot(o) for o in store.data["offices"]}
     snap["framings"] = list(core.engine.SHORT_FRAMING)
     snap["videos_root"] = str(core.VIDEOS_ROOT)
+    snap["stale"] = code_build() != BUILD
     snap["logins"] = {o["id"]: core.login_status(o) for o in store.data["offices"]}
     return snap
 
@@ -194,6 +217,17 @@ def api_login(body):
     return {}
 
 
+def api_shutdown(_body):
+    """Save and exit, so the launcher can start the updated code. Unfinished jobs resume."""
+    def bye():
+        try:
+            store.save_now()
+        finally:
+            os._exit(0)
+    threading.Timer(0.3, bye).start()
+    return {}
+
+
 def api_open_folder(body):
     o = _office(body)
     p = core.VIDEOS_ROOT / core.engine._safe(o["name"])
@@ -206,7 +240,7 @@ ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/office/delete": api_office_delete, "/api/scout": api_scout, "/api/job": api_job,
           "/api/upload": api_upload, "/api/posted": api_posted, "/api/boss/refresh": api_boss,
           "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
-          "/api/login": api_login}
+          "/api/login": api_login, "/api/shutdown": api_shutdown}
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -240,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         u = urlparse(self.path)
         if u.path == "/api/ping":
-            return self._json(200, {"app": "clip-office"})
+            return self._json(200, {"app": "clip-office", "stale": code_build() != BUILD})
         if u.path in ("/", "/index.html"):
             html = (WEB / "index.html").read_text("utf-8").replace("{{TOKEN}}", TOKEN)
             return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")

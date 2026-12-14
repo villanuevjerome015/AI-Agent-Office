@@ -231,3 +231,7 @@ body.bossmode #command { display: none; }
 .login-row .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .login-row .dot.ok { background: var(--good); }
 .login-row .dot.no { background: var(--warn); }
+
+#staleBanner { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 640px;
+  background: #3a2a12; color: #ffe2b0; border: 1px solid var(--gold, #f2c14e); border-radius: 12px; padding: 10px 14px;
+  font-size: 13px; line-height: 1.4; box-shadow: 0 8px 24px #0006; }
