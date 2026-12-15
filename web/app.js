@@ -1069,6 +1069,13 @@ function sparkSvg(j) {
 }
 
 const binNote = j => j.trash ? `<span class="hint">${j.trash.deleted ? 'Video file deleted to free space.' : 'Video file is in the <a href="#" data-act="trash">trash can</a>.'}</span>` : '';
+// newest first, but the parts of one video stay together in order: Part 1, Part 2, Part 3
+function seriesOrder(list) {
+  const rank = new Map();
+  list.forEach((j, i) => { const k = j.part_of ? j.parent : j.id; if (!rank.has(k)) rank.set(k, i); });
+  const key = j => rank.get(j.part_of ? j.parent : j.id);
+  return list.slice().sort((a, b) => key(a) - key(b) || (a.clip_no || 0) - (b.clip_no || 0));
+}
 function approvalCard(j, o) {
   const plats = j.platforms || {};
   const sug = S.suggested?.[o.id] || '';
@@ -1077,12 +1084,13 @@ function approvalCard(j, o) {
   const platRows = Object.entries(plats).map(([p, s]) => {
     const name = p === 'tt' ? 'TikTok ' + (o.tiktok || '') : 'YouTube Shorts ' + (o.youtube || '');
     let body;
+    const ps = S.part_slots?.[j.id]?.[p];
     if (s.state === 'waiting') body = `
       <div class="btns"><button class="primary small" data-act="now" data-p="${p}">Post now</button>
       <button class="ghost small" data-act="schedtoggle" data-p="${p}">Schedule…</button>
       <button class="ghost small" data-act="skip" data-p="${p}">Skip</button></div>
-      <div class="sched" data-sched="${p}" hidden><input type="datetime-local" value="${esc(sug)}"><button class="primary small" data-act="schedule" data-p="${p}">Schedule</button></div>
-      <div class="hint">${esc(sugText)}</div>`;
+      <div class="sched" data-sched="${p}" ${ps ? '' : 'hidden'}><input type="datetime-local" value="${esc(ps ? ps[0] : sug)}"><button class="primary small" data-act="schedule" data-p="${p}">Schedule</button></div>
+      <div class="hint">${ps ? `Suggested: <b>${esc(niceWhen(ps[0]))}</b> · ${esc(ps[1])} Change the gap in Settings.` : esc(sugText)}</div>`;
     else if (s.state === 'handed_off' || s.state === 'scheduled') body = `
       <div class="hint">${s.state === 'scheduled' ? `Set Studio's schedule to <b>${esc((s.when || '').replace('T', ' '))}</b>. ` : ''}Studio and the video folder are open: drag the video in, paste the caption, ${s.state === 'scheduled' ? 'schedule' : 'post'}.</div>
       <div class="btns" style="margin-top:6px"><button class="ghost small" data-act="copy" data-p="${p}">Copy caption</button><button class="ghost small" data-act="studio" data-p="${p}">Open Studio again</button>${j.file ? '<button class="ghost small" data-act="reveal">Show file</button>' : ''}</div>
@@ -1105,6 +1113,7 @@ function approvalCard(j, o) {
   </div>`;
 }
 const hr = h => `${(h % 12) || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+const niceWhen = w => { const d = new Date(w); return d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
 
 function panelHtml() {
   const o = office();
@@ -1178,7 +1187,7 @@ function panelHtml() {
       <div class="section">Captions</div>${list.map(j => `<div class="job" data-id="${esc(j.id)}"><div class="t">${clipName(j)} · ${esc(j.title)}</div>${j.caption_tt ? `<div class="m" style="color:var(--ink);margin-top:6px">${esc(j.caption_tt)}</div>` : ''}${j.yt_title ? `<div class="m">YT: ${esc(j.yt_title)}</div>` : ''}<div style="margin-top:6px">${stageChip(j)}</div></div>`).join('') || '<div class="empty">Waiting for the Editor.</div>'}`];
   }
   if (k === 'uploader') {
-    const waiting = by(j => j.stage === 'upload' && j.status === 'waiting');
+    const waiting = seriesOrder(by(j => j.stage === 'upload' && j.status === 'waiting'));
     const pending = by(j => j.stage === 'live' && Object.values(j.platforms || {}).some(p => ['handed_off', 'scheduled'].includes(p.state)));
     const posted = by(j => j.stage === 'live' && !pending.includes(j)).slice(0, 10);
     return [head, `${loginBox(o)}${trashLine(o)}<div class="hint"><b>Post now</b> copies the caption, opens ${esc(o.name)}'s own browser window on Studio, and shows the video file to drag in. <b>Schedule</b> does the same and tells you the time to set in Studio's scheduler.</div>
@@ -1433,6 +1442,7 @@ function openForm(o, pre = null) {
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
   form.auto_trash.checked = s.auto_trash !== false;
   form.trash_days.value = String(s.trash_days ?? 3);
+  form.part_gap.value = String(s.part_gap ?? 3);
   if (pre) {                                   // a Research idea fills in the new office
     form.name.value = pre.name || ''; form.niche.value = pre.niche || ''; form.hashtags.value = pre.hashtags || '';
     form.sources.value = (pre.sources || []).join('\n'); form.notes.value = pre.notes || '';
@@ -1482,6 +1492,7 @@ form.addEventListener('submit', e => {
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
   settings.auto_trash = form.auto_trash.checked;
   settings.trash_days = Number(form.trash_days.value);
+  settings.part_gap = Number(form.part_gap.value);
   if (form.dataset.kind === 'research') return act(async () => {
     await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
     const r = await api('/api/office/save', {

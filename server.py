@@ -59,6 +59,10 @@ def start_backend():
 def api_state(_body):
     snap = store.snapshot()
     snap["suggested"] = {o["id"]: core.suggested_slot(o) for o in store.data["offices"]}
+    snap["part_slots"] = {}
+    for o in store.data["offices"]:
+        if not research.is_research(o):
+            snap["part_slots"].update(core.part_slots(store, o))
     snap["framings"] = list(core.engine.SHORT_FRAMING)
     snap["videos_root"] = str(core.VIDEOS_ROOT)
     snap["stale"] = code_build() != BUILD
@@ -125,6 +129,9 @@ def api_office_save(body):
                                    else int(body["settings"][k])))
         if s["max_len"] < s["min_len"]:
             s["max_len"] = s["min_len"]
+        if "part_gap" in body.get("settings", {}):
+            g = int(body["settings"]["part_gap"])
+            s["part_gap"] = g if g in core.PART_GAPS else 3
         if "trash_days" in body.get("settings", {}):
             d = int(body["settings"]["trash_days"])
             s["trash_days"] = d if d in core.TRASH_DAYS else 3
