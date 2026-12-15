@@ -62,7 +62,9 @@ DEFAULT_SETTINGS = {
     "part_len": 600,            # longest part in seconds (TikTok: 10 min in the app, 60 min from TikTok Studio on the web)
     "auto_trash": True,         # once a video is posted everywhere it was meant to go, move its file to the trash can
     "trash_days": 3,            # the trash can empties itself after this many days (0 = delete right away)
+    "part_gap": 3,              # hours between parts of the same video when scheduling (Part 2 = Part 1 + gap)
 }
+PART_GAPS = (1, 2, 3, 4, 6, 12, 24)
 PART_LENGTHS = (60, 90, 180, 300, 600, 1200, 3600)
 
 class Limiter:
@@ -1114,6 +1116,54 @@ def suggested_slot(office: dict) -> str:
     if t <= datetime.now() + timedelta(minutes=20):
         t += timedelta(days=1)
     return t.strftime("%Y-%m-%dT%H:%M")
+
+
+def _fmt_slot(t: datetime) -> str:
+    t = t.replace(second=0, microsecond=0)
+    t += timedelta(minutes=(5 - t.minute % 5) % 5)          # round up to 5 minutes
+    return t.strftime("%Y-%m-%dT%H:%M")
+
+
+def part_slots(store: Store, office: dict) -> dict:
+    """Suggested schedule times for parts waiting to go out: Part 1 in the Boss's best window,
+    every later part `part_gap` hours after the part before it (its scheduled or posted time).
+    Returns {job id: {platform: [when, why]}}."""
+    gap = timedelta(hours=office["settings"].get("part_gap", 3))
+    soon = datetime.now() + timedelta(minutes=20)
+    series: dict[str, list] = {}
+    for j in store.jobs(office["id"]):
+        if j.get("kind") == "clip" and j.get("part_of"):
+            series.setdefault(j.get("parent"), []).append(j)
+    out = {}
+    for parts in series.values():
+        parts.sort(key=lambda j: j["clip_no"])
+        for p in ("tt", "yt"):
+            prev, prev_no = None, 0      # the time the part before this one goes out
+            for j in parts:
+                st = (j.get("platforms") or {}).get(p)
+                if not st:
+                    continue
+                if st["state"] == "scheduled" and st.get("when"):
+                    prev, prev_no = datetime.strptime(st["when"], "%Y-%m-%dT%H:%M"), j["clip_no"]
+                    continue
+                if st["state"] in ("handed_off", "posted"):
+                    prev, prev_no = datetime.fromtimestamp(st.get("at") or now()), j["clip_no"]
+                    continue
+                if st["state"] != "waiting":
+                    continue
+                if prev is None:
+                    t = datetime.strptime(suggested_slot(office), "%Y-%m-%dT%H:%M")
+                    why = "Part 1 goes out in your best window." if j["clip_no"] == 1 else "First part not out yet: best window."
+                else:
+                    t = prev + gap
+                    h = int(gap.total_seconds() // 3600)
+                    why = f"{h} h after Part {prev_no}."
+                    if t < soon:
+                        t = soon.replace(second=0, microsecond=0) + timedelta(minutes=(5 - soon.minute % 5) % 5)
+                        why = f"Part {prev_no} is out over {h} h ago: post this soon."
+                out.setdefault(j["id"], {})[p] = [_fmt_slot(t), why]
+                prev, prev_no = t, j["clip_no"]
+    return out
 
 
 # =========================================================================== work loop

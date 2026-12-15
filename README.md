@@ -70,6 +70,17 @@ Settings → **This PC** applies to every office:
   when your ffmpeg supports it, and falls back to the CPU on its own if it doesn't. The line under it
   shows what is actually being used. Needs the latest HighlightClipper.
 
+## Posting parts on a schedule
+
+When a video is split into parts, the Uploader suggests a time for each one so they don't all go out
+at once: **Part 1** in the Boss's best posting window, then every later part a set gap after the part
+before it (3 hours by default; Settings → *Gap between parts*). If you schedule Part 1 for another
+time, or post it now, the later parts follow it. The parts of one video are listed in order.
+
+Put the parts in a playlist so viewers can watch them back to back: on TikTok, Profile → Playlists
+(the Create playlist option appears once your account is eligible); on YouTube, Studio → Playlists →
+New playlist, then add the Shorts.
+
 ## Trash can (frees disk space)
 
 Every video office has a trash can next to the Uploader's desk. Once a clip is posted on **every**
