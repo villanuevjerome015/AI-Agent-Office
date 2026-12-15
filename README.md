@@ -70,6 +70,13 @@ Settings → **This PC** applies to every office:
   when your ffmpeg supports it, and falls back to the CPU on its own if it doesn't. The line under it
   shows what is actually being used. Needs the latest HighlightClipper.
 
+## End text (call to action)
+
+Settings → *End text* puts a yellow card over the middle of the video for its last 3 seconds, e.g.
+**Follow for the next part!** Leave it empty to turn it off. The final part of a series uses *End text
+on the last part* instead (default **Follow for more!**), since there's no next part. Needs the latest
+HighlightClipper. Clips already rendered keep their old ending: press **Re-render** to add it.
+
 ## Posting parts on a schedule
 
 When a video is split into parts, the Uploader suggests a time for each one so they don't all go out

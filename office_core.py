@@ -15,6 +15,7 @@ feed back into the Captioner (hashtags, hook style) and Uploader (best time).
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -62,6 +63,8 @@ DEFAULT_SETTINGS = {
     "part_len": 600,            # longest part in seconds (TikTok: 10 min in the app, 60 min from TikTok Studio on the web)
     "auto_trash": True,         # once a video is posted everywhere it was meant to go, move its file to the trash can
     "trash_days": 3,            # the trash can empties itself after this many days (0 = delete right away)
+    "cta": "",                  # end text shown over the last 3 s of every video, e.g. "Follow for the next part!"
+    "cta_last": "Follow for more!",   # used instead on the final part of a series (no next part to follow for)
     "part_gap": 3,              # hours between parts of the same video when scheduling (Part 2 = Part 1 + gap)
 }
 PART_GAPS = (1, 2, 3, 4, 6, 12, 24)
@@ -544,13 +547,30 @@ def run_editor(store: Store, office: dict, job: dict):
         wm = ({"text": handle, "pos": engine.BELOW_CAPTIONS, "size": "Medium"}
               if s["watermark"] and handle else None)
         out_dir = VIDEOS_ROOT / engine._safe(office["name"])
+        extra = {}
+        cta = end_text(office, job)
+        if cta:
+            if "cta" in inspect.signature(engine.export_short).parameters:
+                extra["cta"] = cta
+            else:
+                log("The end text needs the latest HighlightClipper (git pull in its folder). Rendering without it.")
         files = engine.export_short(a, h, int(job["clip_no"]), str(out_dir), "1080p", s["framing"],
                                     bool(s["captions"]), False, on_progress=prog, log=log,
                                     watermark=wm, title=None, title_caps=True,
-                                    show_label=bool(job.get("part_of")))
+                                    show_label=bool(job.get("part_of")), **extra)
     job["file"] = files[-1]
     store.log(job, "editor", f"Rendered 1080x1920 ({engine.fmt_time(job['end'] - job['start'])}): "
               f"{os.path.basename(job['file'])}")
+
+
+def end_text(office: dict, job: dict) -> str:
+    """The call to action for the end of this video. The last part of a series has no next part,
+    so it gets the "last part" text instead (when one is set)."""
+    s = office["settings"]
+    cta = (s.get("cta") or "").strip()
+    if cta and job.get("part_of") and job.get("clip_no") == job["part_of"]:
+        return (s.get("cta_last") or "").strip() or cta
+    return cta
 
 
 def pick_hook(office: dict, job: dict) -> tuple[str, str]:

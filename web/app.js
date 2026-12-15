@@ -1177,7 +1177,7 @@ function panelHtml() {
   if (k === 'editor') {
     const list = by(j => j.kind === 'clip' && (j.stage === 'edit' || j.file)).slice(0, 30);
     const s = o.settings;
-    return [head, `<div class="hint">1080×1920 · ${esc(s.framing)} · ${s.captions ? 'subtitles' : 'no subtitles'} · ${s.headline ? 'headline' : 'no headline'} · ${s.watermark ? 'watermark' : 'no watermark'}. Change in Settings.</div>
+    return [head, `<div class="hint">1080×1920 · ${esc(s.framing)} · ${s.captions ? 'subtitles' : 'no subtitles'} · ${s.headline ? 'headline' : 'no headline'} · ${s.watermark ? 'watermark' : 'no watermark'}${s.cta ? ` · end text “${esc(s.cta)}”` : ''}. Change in Settings.</div>
       <div class="section">Clips</div>${list.map(j => jobCard(j, { extra: j.file && j.stage !== 'edit' ? `<button class="small ghost" data-act="rerender">Re-render</button>` : '' })).join('') || '<div class="empty">Waiting for the Highlighter.</div>'}`];
   }
   if (k === 'captioner') {
@@ -1443,6 +1443,7 @@ function openForm(o, pre = null) {
   form.auto_trash.checked = s.auto_trash !== false;
   form.trash_days.value = String(s.trash_days ?? 3);
   form.part_gap.value = String(s.part_gap ?? 3);
+  form.cta.value = s.cta || ''; form.cta_last.value = s.cta_last ?? 'Follow for more!';
   if (pre) {                                   // a Research idea fills in the new office
     form.name.value = pre.name || ''; form.niche.value = pre.niche || ''; form.hashtags.value = pre.hashtags || '';
     form.sources.value = (pre.sources || []).join('\n'); form.notes.value = pre.notes || '';
@@ -1493,6 +1494,7 @@ form.addEventListener('submit', e => {
   settings.auto_trash = form.auto_trash.checked;
   settings.trash_days = Number(form.trash_days.value);
   settings.part_gap = Number(form.part_gap.value);
+  settings.cta = form.cta.value; settings.cta_last = form.cta_last.value;
   if (form.dataset.kind === 'research') return act(async () => {
     await api('/api/app/save', { parallel: Number(form.parallel.value), gpu: form.gpu.checked });
     const r = await api('/api/office/save', {
