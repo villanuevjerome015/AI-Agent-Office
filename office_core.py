@@ -65,6 +65,7 @@ DEFAULT_SETTINGS = {
     "trash_days": 3,            # the trash can empties itself after this many days (0 = delete right away)
     "cta": "",                  # end text shown over the last 3 s of every video, e.g. "Follow for the next part!"
     "cta_last": "Follow for more!",   # used instead on the final part of a series (no next part to follow for)
+    "cover": True,              # make a cover image (big title + "Part 2 of 3") for every video
     "part_gap": 3,              # hours between parts of the same video when scheduling (Part 2 = Part 1 + gap)
 }
 PART_GAPS = (1, 2, 3, 4, 6, 12, 24)
@@ -548,6 +549,11 @@ def run_editor(store: Store, office: dict, job: dict):
               if s["watermark"] and handle else None)
         out_dir = VIDEOS_ROOT / engine._safe(office["name"])
         extra = {}
+        want_cover = s.get("cover", True) and hasattr(engine, "make_cover")
+        if want_cover:
+            extra["cover_frame"] = True
+        elif s.get("cover", True):
+            log("Covers need the latest HighlightClipper (git pull in its folder). Skipping the cover.")
         cta = end_text(office, job)
         if cta:
             if "cta" in inspect.signature(engine.export_short).parameters:
@@ -561,6 +567,31 @@ def run_editor(store: Store, office: dict, job: dict):
     job["file"] = files[-1]
     store.log(job, "editor", f"Rendered 1080x1920 ({engine.fmt_time(job['end'] - job['start'])}): "
               f"{os.path.basename(job['file'])}")
+    job.pop("cover", None)
+    if want_cover:
+        try:
+            make_cover(store, job)
+        except Exception as e:            # a missing cover never blocks the video
+            log(f"Couldn't make the cover: {e}")
+
+
+def cover_text(job: dict) -> str:
+    return job.get("cover_text") or job.get("headline") or make_headline(job.get("title", ""))
+
+
+def make_cover(store: Store, job: dict, text: str | None = None):
+    """(Re)make the cover image from the clean frame saved at render time."""
+    if not job.get("file"):
+        raise ValueError("The video file is gone, so there's no frame to make a cover from.")
+    if text is not None:
+        job["cover_text"] = " ".join(text.split())[:90]
+    cover, frame = engine.cover_paths(job["file"])
+    label = f"Part {job['clip_no']} of {job['part_of']}" if job.get("part_of") else None
+    engine.make_cover(frame, cover, cover_text(job), label)
+    job["cover"] = cover
+    job["cover_v"] = int(now())
+    store.log(job, "editor", f"Made the cover: “{cover_text(job)}”.")
+    store.touch()
 
 
 def end_text(office: dict, job: dict) -> str:
@@ -854,6 +885,12 @@ def move_to_trash(store: Store, office: dict, job: dict, why: str) -> bool:
     except OSError:
         return False            # e.g. still open in the browser's upload; tried again later
     job["file"] = ""
+    for extra in engine.cover_paths(f) if hasattr(engine, "cover_paths") else ():
+        try:
+            os.remove(extra)
+        except OSError:
+            pass
+    job.pop("cover", None)
     store.log(job, "uploader", msg)
     store.touch()
     return True

@@ -138,7 +138,7 @@ def api_office_save(body):
         for k in ("cta", "cta_last"):
             if k in body.get("settings", {}):
                 s[k] = " ".join(str(body["settings"][k]).split())[:80]
-        for k in ("captions", "headline", "watermark", "auto_trash"):
+        for k in ("captions", "headline", "watermark", "auto_trash", "cover"):
             if k in body.get("settings", {}):
                 s[k] = bool(body["settings"][k])
         if body.get("settings", {}).get("mode") in ("highlights", "parts"):
@@ -321,6 +321,20 @@ def api_reveal(body):
     return {}
 
 
+def api_cover(body):
+    j = _job(body)
+    core.make_cover(store, j, body.get("text"))
+    return {}
+
+
+def api_reveal_cover(body):
+    j = _job(body)
+    if not j.get("cover") or not os.path.isfile(j["cover"]):
+        raise ValueError("No cover for this video yet.")
+    core.reveal_file(j["cover"])
+    return {}
+
+
 def api_studio(body):
     j = _job(body)
     core.open_studio(store.office(j["office"]), str(body.get("platform", "tt")))
@@ -382,7 +396,7 @@ def api_open_folder(body):
 ROUTES = {"/api/state": api_state, "/api/office/save": api_office_save,
           "/api/office/delete": api_office_delete, "/api/scout": api_scout, "/api/job": api_job,
           "/api/upload": api_upload, "/api/posted": api_posted, "/api/boss/refresh": api_boss,
-          "/api/reveal": api_reveal, "/api/studio": api_studio, "/api/folder": api_open_folder,
+          "/api/reveal": api_reveal, "/api/cover": api_cover, "/api/cover/reveal": api_reveal_cover, "/api/studio": api_studio, "/api/folder": api_open_folder,
           "/api/login": api_login, "/api/shutdown": api_shutdown,
           "/api/chat": api_chat, "/api/chat/key": api_chat_key,
           "/api/research/run": api_research_run, "/api/research/report": api_research_report,
@@ -434,6 +448,13 @@ class Handler(BaseHTTPRequestHandler):
             if p.suffix == ".js":
                 ctype = "text/javascript"
             return self._send(200, p.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
+        if u.path.startswith("/cover/"):
+            if parse_qs(u.query).get("t", [""])[0] != TOKEN:
+                return self._send(403, b"forbidden", "text/plain")
+            j = store.job(u.path[len("/cover/"):])
+            if not j or not j.get("cover") or not os.path.isfile(j["cover"]):
+                return self._send(404, b"not found", "text/plain")
+            return self._file_range(j["cover"])
         if u.path.startswith("/media/"):
             if parse_qs(u.query).get("t", [""])[0] != TOKEN:
                 return self._send(403, b"forbidden", "text/plain")
@@ -461,7 +482,7 @@ class Handler(BaseHTTPRequestHandler):
             code = 200
         length = end - start + 1
         self.send_response(code)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", "image/jpeg" if path.lower().endswith(".jpg") else "video/mp4")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         if code == 206:

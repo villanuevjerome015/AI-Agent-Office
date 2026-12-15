@@ -1076,6 +1076,16 @@ function seriesOrder(list) {
   const key = j => rank.get(j.part_of ? j.parent : j.id);
   return list.slice().sort((a, b) => key(a) - key(b) || (a.clip_no || 0) - (b.clip_no || 0));
 }
+function coverBox(j) {
+  const txt = j.cover_text || j.headline || '';
+  return `<div class="coverbox">
+    ${j.cover ? `<img src="/cover/${esc(j.id)}?t=${TOKEN}&v=${j.cover_v || 0}" alt="cover">` : `<div class="nocover">No cover yet</div>`}
+    <div class="cv"><label>Cover text<input type="text" data-cover maxlength="90" value="${esc(txt)}"></label>
+      <div class="btns"><button class="small primary" data-act="cover">${j.cover ? 'Update cover' : 'Make cover'}</button>
+      ${j.cover ? '<button class="small ghost" data-act="coverreveal">Show cover file</button>' : ''}</div>
+      <div class="hint">TikTok: <b>Edit cover → Upload</b>, pick <b>“… (cover).jpg”</b> next to the video.${j.part_of ? ' The part tag is added for you.' : ''} Use <b>|</b> for a line break.</div></div>
+  </div>`;
+}
 function approvalCard(j, o) {
   const plats = j.platforms || {};
   const sug = S.suggested?.[o.id] || '';
@@ -1101,6 +1111,7 @@ function approvalCard(j, o) {
     return `<div class="plat"><h4>${esc(name)} <span class="stage">${esc(s.state.replace('_', ' '))}</span></h4>${body}</div>`;
   }).join('');
   const waiting = Object.values(plats).some(s => s.state === 'waiting');
+  const out = Object.values(plats).some(s => ['waiting', 'handed_off', 'scheduled'].includes(s.state));
   return `<div class="job approve" data-id="${esc(j.id)}">
     ${j.file ? `<video src="/media/${esc(j.id)}?t=${TOKEN}" controls preload="metadata" playsinline></video>` : binNote(j)}
     <div class="t" style="margin-top:8px">${clipName(j)} · ${esc(j.title)}</div>
@@ -1108,6 +1119,7 @@ function approvalCard(j, o) {
     ${plats.tt ? `<label>TikTok caption<textarea data-field="caption_tt" rows="3" ${waiting ? '' : 'readonly'}>${esc(j.caption_tt || '')}</textarea></label>` : ''}
     ${plats.yt ? `<label>YouTube title<input type="text" data-field="yt_title" value="${esc(j.yt_title || '')}" ${waiting ? '' : 'readonly'}></label>
       <label>YouTube description<textarea data-field="caption_yt" rows="2" ${waiting ? '' : 'readonly'}>${esc(j.caption_yt || '')}</textarea></label>` : ''}
+    ${j.file && out ? coverBox(j) : ''}
     ${platRows}
     <div class="acts">${waiting ? `<button class="small ghost" data-act="rerender">Re-render</button>` : ''}<button class="small ghost danger" data-act="delete">Remove</button></div>
   </div>`;
@@ -1384,6 +1396,8 @@ document.addEventListener('click', e => {
   if (a === 'send') return act(async () => { await api('/api/job', { id, action: btn.dataset.to }); toast(btn.dataset.to === 'split' ? 'Sent to the Splitter.' : 'Sent to the Highlighter.'); refresh(); });
   if (a === 'rerender') return act(async () => { await api('/api/job', { id, action: 'rerender' }); toast('Sent back to the Editor.'); refresh(); });
   if (a === 'reveal') return act(() => api('/api/reveal', { id }));
+  if (a === 'cover') return act(async () => { await api('/api/cover', { id, text: card.querySelector('[data-cover]').value }); toast('Cover ready.'); lastPanel = ''; await refresh(); });
+  if (a === 'coverreveal') return act(() => api('/api/cover/reveal', { id }));
   if (a === 'studio') return act(() => api('/api/studio', { id, platform: p }));
   if (a === 'login') return act(async () => { await api('/api/login', { office: cur, platform: p }); toast(`Log in inside ${S.offices.find(x => x.id === cur)?.name || 'the office'}'s window. You only need to do this once.`); });
   if (a === 'copy') return copyCaption(job, p).then(() => toast('Caption copied.'));
@@ -1441,6 +1455,7 @@ function openForm(o, pre = null) {
   if (!form.part_len.value) form.part_len.value = '600';
   for (const k of ['captions', 'headline', 'watermark']) form[k].checked = !!s[k];
   form.auto_trash.checked = s.auto_trash !== false;
+  form.cover.checked = s.cover !== false;
   form.trash_days.value = String(s.trash_days ?? 3);
   form.part_gap.value = String(s.part_gap ?? 3);
   form.cta.value = s.cta || ''; form.cta_last.value = s.cta_last ?? 'Follow for more!';
@@ -1492,6 +1507,7 @@ form.addEventListener('submit', e => {
   settings.part_len = Number(form.part_len.value);
   for (const k of ['captions', 'headline', 'watermark']) settings[k] = form[k].checked;
   settings.auto_trash = form.auto_trash.checked;
+  settings.cover = form.cover.checked;
   settings.trash_days = Number(form.trash_days.value);
   settings.part_gap = Number(form.part_gap.value);
   settings.cta = form.cta.value; settings.cta_last = form.cta_last.value;
