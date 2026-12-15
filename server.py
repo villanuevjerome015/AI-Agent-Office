@@ -135,6 +135,9 @@ def api_office_save(body):
         if "trash_days" in body.get("settings", {}):
             d = int(body["settings"]["trash_days"])
             s["trash_days"] = d if d in core.TRASH_DAYS else 3
+        for k in ("cta", "cta_last"):
+            if k in body.get("settings", {}):
+                s[k] = " ".join(str(body["settings"][k]).split())[:80]
         for k in ("captions", "headline", "watermark", "auto_trash"):
             if k in body.get("settings", {}):
                 s[k] = bool(body["settings"][k])
