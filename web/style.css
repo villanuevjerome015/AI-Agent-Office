@@ -289,3 +289,8 @@ a.short small { opacity: .65; font-size: 11px; }
 .trashbtn { width: 100%; margin-top: 8px; text-align: left; }
 .trashrow { margin-top: 8px; align-items: end; }
 button.primary.danger { background: var(--bad); color: #fff; }
+.coverbox { display: flex; gap: 12px; margin-top: 10px; align-items: flex-start; }
+.coverbox img, .coverbox .nocover { width: 96px; aspect-ratio: 9/16; object-fit: cover; border-radius: 8px; flex: none; background: #1c1e23; }
+.coverbox .nocover { display: grid; place-items: center; font-size: 11px; color: var(--muted, #8a8f98); text-align: center; }
+.coverbox .cv { flex: 1; min-width: 0; }
+.coverbox .btns { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }

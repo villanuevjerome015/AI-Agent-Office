@@ -77,6 +77,14 @@ Settings → *End text* puts a yellow card over the middle of the video for its 
 on the last part* instead (default **Follow for more!**), since there's no next part. Needs the latest
 HighlightClipper. Clips already rendered keep their old ending: press **Re-render** to add it.
 
+## Cover images
+
+Every video gets a cover image next to it, `… (cover).jpg`: a frame from the clip with a big title
+and, for parts, a yellow **PART 2 OF 3** tag. In the Uploader you can see it, change the text (use `|`
+for a line break) and press **Update cover**; no re-render needed. In TikTok Studio, click
+**Edit cover → Upload** and pick that file. Turn it off with *Make a cover image* in Settings.
+Needs the latest HighlightClipper; videos rendered before need a **Re-render** to get a cover.
+
 ## Posting parts on a schedule
 
 When a video is split into parts, the Uploader suggests a time for each one so they don't all go out
